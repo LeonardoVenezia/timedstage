@@ -10,8 +10,19 @@ const chrome = ['google-chrome', 'chromium', 'chromium-browser'].find(b => { try
 const skip = !chrome || typeof WebSocket === 'undefined' ? 'needs Chrome and Node >= 22' : false;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Chrome takes a moment to open its debugging port. Waiting for it silently and then failing with a bare
+// "fetch failed" tells nobody anything, so this waits, and when it gives up it says what Chrome did.
+async function waitChrome(port, proc) {
+  for (let i = 0; i < 100; i++) {
+    try { await fetch(`http://localhost:${port}/json/version`); return; } catch { await sleep(200); }
+  }
+  throw new Error(`Chrome never answered on its debugging port ${port} (exit ${proc.exitCode}); its stderr is not kept by this test`);
+}
+
 async function page(port, url) {
-  const t = await (await fetch(`http://localhost:${port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' })).json();
+  let t;
+  try { t = await (await fetch(`http://localhost:${port}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' })).json(); }
+  catch (e) { throw new Error(`could not open a page on Chrome port ${port}: ${e.cause?.code || e.cause?.message || e.message}`); }
   const ws = new WebSocket(t.webSocketDebuggerUrl); await once(ws, 'open');
   let n = 0; const pend = new Map();
   ws.onmessage = m => { const d = JSON.parse(m.data); pend.get(d.id)?.(d); };
@@ -25,7 +36,7 @@ test('a blackout ended by someone else leaves a trace on the operator screen', {
   await once(srv.stdout, 'data');
   const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-trace-${cp}`, 'about:blank'], { stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${cp}/json/version`); break; } catch { await sleep(200); } }
+    await waitChrome(cp, br);
     const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: '{}' })).json();
     const st = (await (await fetch(`http://localhost:${sp}/api/v1/rooms/${id}`, { headers: { authorization: `Bearer ${key}` } })).json()).room;
     const act = a => fetch(`http://localhost:${sp}/api/v1/rooms/${id}/actions`, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: JSON.stringify(a) });
@@ -57,7 +68,7 @@ test('blackout turns the stage screen black and the show keeps running', { skip,
   await once(srv.stdout, 'data');
   const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-bo-${cp}`, 'about:blank'], { stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${cp}/json/version`); break; } catch { await sleep(200); } }
+    await waitChrome(cp, br);
     const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: '{}' })).json();
     const ctl = await page(cp, `http://localhost:${sp}/r/${id}/control?key=${key}`);
     const out = await page(cp, `http://localhost:${sp}/r/${id}/output`);
@@ -88,7 +99,7 @@ test('the screens line lists the other screens, never the one you are looking at
   await once(srv.stdout, 'data');
   const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-scr-${cp}`, 'about:blank'], { stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${cp}/json/version`); break; } catch { await sleep(200); } }
+    await waitChrome(cp, br);
     const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: '{}' })).json();
     const { operatorKey } = (await (await fetch(`http://localhost:${sp}/api/v1/rooms/${id}`, { headers: { authorization: `Bearer ${key}` } })).json()).room;
     const txt = p => p.ev(`document.querySelector('.screens')?.textContent || ''`);
@@ -113,7 +124,7 @@ test('control page drives output page in a real browser', { skip, timeout: 60000
   await once(srv.stdout, 'data');
   const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-chrome-${cp}`, 'about:blank'], { stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${cp}/json/version`); break; } catch { await sleep(200); } }
+    await waitChrome(cp, br);
     const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: '{}' })).json();
     const ctl = await page(cp, `http://localhost:${sp}/r/${id}/control?key=${key}`);
     const out = await page(cp, `http://localhost:${sp}/r/${id}/output`);
@@ -149,7 +160,7 @@ test('a room that is gone tells the truth instead of blaming the link', { skip, 
   await once(srv.stdout, 'data');
   const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-gone-${cp}`, 'about:blank'], { stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${cp}/json/version`); break; } catch { await sleep(200); } }
+    await waitChrome(cp, br);
     const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: '{}' })).json();
     const stage = await page(cp, `http://localhost:${sp}/r/lostroom1/output?key=abc123`);
     const mod = await page(cp, `http://localhost:${sp}/r/lostroom1/moderate?key=abc123`);
@@ -180,7 +191,7 @@ test('the stage screen says when the feed is gone, freezes the clock, and comes 
   await once(srv.stdout, 'data');
   const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-link-${cp}`, 'about:blank'], { stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${cp}/json/version`); break; } catch { await sleep(200); } }
+    await waitChrome(cp, br);
     const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: JSON.stringify({ timers: [{ title: 'Charla', duration: 1200 }] }) })).json();
     const st = (await (await fetch(`http://localhost:${sp}/api/v1/rooms/${id}`, { headers: { authorization: `Bearer ${key}` } })).json()).room;
     await fetch(`http://localhost:${sp}/api/v1/rooms/${id}/actions`, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: '{"type":"start"}' });
@@ -237,7 +248,7 @@ test('a screen left open when the room is lost ends up saying the room is gone',
   await once(srv.stdout, 'data');
   const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-gone2-${cp}`, 'about:blank'], { stdio: 'ignore' });
   try {
-    for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${cp}/json/version`); break; } catch { await sleep(200); } }
+    await waitChrome(cp, br);
     const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: '{}' })).json();
     await fetch(`http://localhost:${sp}/api/v1/rooms/${id}/actions`, { method: 'POST', headers: { authorization: `Bearer ${key}` }, body: '{"type":"start"}' });
     const out = await page(cp, `http://localhost:${sp}/r/${id}/output`);

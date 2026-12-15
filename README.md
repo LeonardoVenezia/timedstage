@@ -46,6 +46,10 @@ No Docker in the dev sandbox, so `test/dockerfile.test.js` checks the image the 
 
 A test that only asserts `status === 200` measures that the server is alive, not that it works. Every HTTP test here asserts what comes back: the field, the count, the state change, or the exact error body. `test/state-shape.test.js` pins the whole state of each screen (control, operator, moderator, stage, agenda, questions, read key), so a screen that answers 200 with the wrong shape fails there instead of in front of a speaker. Three bugs in this repo were found exactly that way: a revoked key that answered 200 with a public view, a documentation test that passed for the wrong reason, and an operator screen that got the question page's state.
 
+### Why the tests run one file at a time
+
+`npm test` passes `--test-concurrency=1`. The end-to-end file opens a real Chrome for each of its seven cases, and the box this was built on has two cores. The suite failed two runs out of about seven with a bare "fetch failed" in a different file each time: a connection that never completed, with no reason attached, in files that were running next to the browser cases. Files now run one at a time, which costs nothing because the browser cases dominate the run (about 80 seconds either way), and the wait for Chrome reports what Chrome did instead of leaving the failure as "fetch failed". The cause of those two failures is still unproven: they never came back once the runs were instrumented, so if it reappears the new message should name it.
+
 ## Languages
 
 The UI is English by default with a Spanish translation. Pick it in the header selector or with `?lang=es`. To add a language, add a block in `public/i18n.js` with the same keys as `en` (a test checks this) and its name in `LANGS`.
