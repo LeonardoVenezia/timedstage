@@ -125,7 +125,7 @@ const agendaHtml = pl => {
   return `<ol class="agenda">${items}</ol>`;
 };
 // What an undo would put back, said in words a person running a show understands.
-const UNDO_LABEL = { del: 'undoDel', delSec: 'undoDelSec', move: 'undoMove', edit: 'undoEdit', secStart: 'undoSecStart' };
+const UNDO_LABEL = { del: 'undoDel', delSec: 'undoDelSec', move: 'undoMove', edit: 'undoEdit', secStart: 'undoSecStart', add: 'undoAdd', addSec: 'undoAddSec', import: 'undoImport' };
 const SCREEN_NAMES = { control: 'control', operator: 'operator', output: 'stage', agenda: 'agenda', ask: 'questions', moderate: 'moderator' };
 const SCREEN_LABEL = { stage: 'sStage', agenda: 'sAgenda', questions: 'sQuestions', operator: 'sOperator', control: 'sControl', moderator: 'sModerator' };
 const sinceText = ms => { const d = Math.max(0, Math.round((now() - ms) / 60000)); return d < 1 ? t('connJustNow') : `${d} ${t('connMin')}`; };
@@ -362,10 +362,11 @@ function render() {
         ${progHtml()}${screensHtml()}<div id="boEnd" class="boend"></div>
       </section>
 
-      ${room.undo ? `<div class="undobar"><span>${t('undoT')}: ${t(UNDO_LABEL[room.undo.label] || 'undoEdit')}${room.undo.title ? ` <b>${esc(room.undo.title)}</b>` : ''}</span><button data-a="undo">${t('undoBtn')}</button></div>` : ''}
+      ${room.undo ? `<div class="undobar"><span>${t('undoT')}: ${t(UNDO_LABEL[room.undo.label] || 'undoEdit')}${room.undo.title ? ` <b>${esc(room.undo.title)}</b>` : ''}${room.undo.label === 'import' && room.undo.title ? ` ${t('impTalks')}` : ''}</span><button data-a="undo">${t('undoBtn')}</button></div>` : ''}
       <section><h2>${t('schedule')}</h2>
         <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><label class="chk">${t('eventDate')} <input type="date" id="startDate" value="${room.startDate || ''}"></label><span class="hint">${pl.end ? `${t('total')}: ${durText(pl.total)} · ${t('endsAt')} ${pl.end}${pl.days > 1 ? ' (' + shortDay(pl.endDate) + ')' : ''}` : t('startsHelp')}</span></div>
-        <div class="row chimerow"><label class="chk"><input type="checkbox" id="preShow" ${room.preShow?.on === false ? '' : 'checked'}> ${t('preShowT')}</label><span>${t('chimesT')}</span>${[[300, 'chime5'], [60, 'chime1'], [0, 'chimeEnd']].map(([at, k]) => `<label class="chk"><input type="checkbox" data-chime="${at}" ${(room.chimes || []).some(c => c.on && c.at === at) ? 'checked' : ''}> ${t(k)}</label>`).join('')}<span class="hint">${t('chimesHelp')}</span></div>
+        <div class="row chimerow"><label class="chk"><input type="checkbox" id="preShow" ${room.preShow?.on === false ? '' : 'checked'}> ${t('preShowT')}</label></div>
+        <div class="row chimerow"><span>${t('chimesT')}</span>${[[300, 'chime5'], [60, 'chime1'], [0, 'chimeEnd']].map(([at, k]) => `<label class="chk"><input type="checkbox" data-chime="${at}" ${(room.chimes || []).some(c => c.on && c.at === at) ? 'checked' : ''}> ${t(k)}</label>`).join('')}<span class="hint">${t('chimesHelp')}</span></div>
         <div class="tl">${room.timers.map((x, i) => x.heading ? `<div class="trow hrow" data-id="${x.id}"><span class="hmark">§</span><input data-f="title" class="hin" value="${esc(x.title)}" aria-label="${t('section')}"><input type="time" data-sec="time" class="hstart" value="${x.startAt || ''}" aria-label="${t('secStart')}" title="${t('secStartHint')}"><input type="date" data-sec="date" class="hdate" value="${x.date || ''}" aria-label="${t('eventDate')}"><span class="plan">${planText(pl, pl.rows[i])}</span><details class="menu" data-k="m-${x.id}"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop"><div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div><button data-a="del" class="danger">${t('delSec')}</button></div></details></div>` : `<div class="trow ${x.id === room.run.timerId ? 'cur' : ''}" data-id="${x.id}">
           <button data-a="startid" class="tplay" title="${t('runTalk')}" aria-label="${t('runTalk')} ${i + 1}">▶</button>
           <input data-f="title" value="${esc(x.title)}" placeholder="${t('talkTitle')}" aria-label="${t('talkTitle')}">

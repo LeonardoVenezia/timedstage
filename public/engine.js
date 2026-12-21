@@ -124,7 +124,7 @@ export function apply(room, a, now = Date.now()) {
   const idx = () => room.timers.findIndex(t => t.id === run.timerId);
   switch (a.type) {
     case 'rename': room.name = String(a.name || '').slice(0, 120) || room.name; break;
-    case 'addTimer': room.timers.push(newTimer(a.timer || {})); break;
+    case 'addTimer': { const t = newTimer(a.timer || {}); snap(room, t.heading ? 'addSec' : 'add', t.title); room.timers.push(t); break; }
     case 'updateTimer': {
       const t = room.timers.find(x => x.id === a.id); if (!t) throw new Error('no such timer');
       snap(room, 'edit', t.title);
@@ -218,9 +218,10 @@ export function apply(room, a, now = Date.now()) {
       if (a.font !== undefined) { if (!['sans', 'mono', 'serif'].includes(a.font)) throw new Error('bad font'); s.font = a.font; }
       break;
     }
-    case 'addHeading': room.timers.push(newTimer({ title: String(a.title || 'Section').slice(0, 120), heading: true })); break;
-    case 'importTimers': { // append many talks at once (CSV import)
+    case 'addHeading': { const h = newTimer({ title: String(a.title || 'Section').slice(0, 120), heading: true }); snap(room, 'addSec', h.title); room.timers.push(h); break; }
+    case 'importTimers': { // append many talks at once (CSV import); one undo takes the whole batch back out
       if (!Array.isArray(a.timers)) throw new Error('bad timers');
+      if (a.timers.length) snap(room, 'import', String(a.timers.length));
       for (const t of a.timers.slice(0, 200)) room.timers.push(newTimer({ title: String(t.title || 'Talk').slice(0, 120), speaker: String(t.speaker || '').slice(0, 120), notes: String(t.notes || '').slice(0, 500), duration: Math.min(86400, +t.duration || 0) }));
       break;
     }

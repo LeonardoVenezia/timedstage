@@ -452,3 +452,26 @@ test('the stage counts down to the event start, on by default, and only before i
   // the operator key runs the show but does not change this
   assert.equal(can('control', 'setPreShow'), true); assert.equal(can('operator', 'setPreShow'), false);
 });
+
+test('undo also takes back a talk that was just added, and a whole imported rundown', () => {
+  const r = newRoom('Agregar');
+  assert.equal(publicRoom(r).undo, null, 'nothing to undo on a fresh room');
+  apply(r, { type: 'addTimer', timer: { title: 'Apertura', duration: 600 } });
+  assert.deepEqual(publicRoom(r).undo, { label: 'add', title: 'Apertura' }, 'adding a talk can be taken back');
+  apply(r, { type: 'undo' });
+  assert.equal(r.timers.length, 0, 'and it goes away again');
+  apply(r, { type: 'addHeading', title: 'Día 2' });
+  assert.deepEqual(publicRoom(r).undo, { label: 'addSec', title: 'Día 2' });
+  apply(r, { type: 'undo' });
+  assert.equal(r.timers.length, 0);
+  // a whole import is one undo, not one per talk
+  apply(r, { type: 'addTimer', timer: { title: 'Queda', duration: 300 } });
+  apply(r, { type: 'importTimers', timers: [{ title: 'A', duration: 600 }, { title: 'B', duration: 900 }, { title: 'C', duration: 1200 }] });
+  assert.equal(r.timers.length, 4);
+  assert.deepEqual(publicRoom(r).undo, { label: 'import', title: '3' }, 'the panel says how many came in');
+  apply(r, { type: 'undo' });
+  assert.deepEqual(r.timers.map(t => t.title), ['Queda'], 'one undo takes the whole batch out, and leaves what was there before');
+  // an import of nothing is not a step of its own: the undo still points at the talk added before it
+  apply(r, { type: 'importTimers', timers: [] });
+  assert.deepEqual(publicRoom(r).undo, { label: 'add', title: 'Queda' });
+});
