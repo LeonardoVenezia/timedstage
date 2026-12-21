@@ -312,6 +312,7 @@ function render() {
     if (!key) { app.innerHTML = `<main><h1>${t('notCtl')}</h1><p>${t('notCtlD')}</p></main>`; return; }
     const cur = room.run.timerId;
     app.innerHTML = `<header class="top"><b>Timedstage</b><span>${t('opT')}${room.rehearsal?.on ? ` · <b class="rehmark">${t('rehBadge')}</b>` : ''}</span><button data-a="alerts" class="bell${ALERTS.on ? '' : ' off'}" aria-label="${t('alertsT')}" aria-pressed="${ALERTS.on}" title="${t('alertsT')}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3.6L5.5 15h13L17 11.6V8a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 18a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>${ALERTS.on ? '' : '<line x1="4" y1="4" x2="20" y2="20" stroke="currentColor" stroke-width="1.8"/>'}</svg></button>${langSel()}</header><main class="op">
+      ${alertsBlocked()}
       <div id="opAlert" class="opalert" hidden role="status" aria-live="polite"></div>
       <div id="status" class="status"></div>${readoutHtml()}<div id="big" class="big sm"></div><div id="curNotes" class="curnotes"></div>
       <div class="opbtns">${room.run.running ? `<button data-a="pause" class="primary">${t('pause')}</button>` : `<button data-a="start" class="primary">${t('start')}</button>`}<button data-a="next">${t('next')}</button></div>
@@ -545,6 +546,14 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // permission happens when he turns them on, never when the screen opens.
 const ALERTS = (() => { try { return { on: (localStorage.getItem('td.alerts') ?? '1') === '1' }; } catch { return { on: true }; } })();
 const alertsSave = on => { ALERTS.on = on; try { localStorage.setItem('td.alerts', on ? '1' : '0'); } catch {} };
+// The bell can be lit while the phone itself has already said no: the browser never asks again, so the screen
+// says where the permission really lives. Only when it is denied; granted or undecided needs no line.
+const osName = () => { const ua = navigator.userAgent || ''; return /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : ''; };
+const alertsBlocked = () => {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'denied') return '';
+  const os = osName();
+  return `<p class="hint bad">${(os ? t('alertsBlockedOs') : t('alertsBlocked')).replace('{os}', os)}</p>`;
+};
 let opSeen = null; // the message that was already on the stage the first time this screen looked
 function opAlert(text) {
   const box = $('#opAlert'); if (!box) return;
