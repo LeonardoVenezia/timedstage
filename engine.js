@@ -75,6 +75,47 @@ const snap = (room, label, title = '') => {
 };
 const undoLast = room => (room.undo && room.undo.length ? room.undo[room.undo.length - 1] : null);
 
+// A rundown that lives in a Google Sheet: the link someone already has, turned into the CSV that the importer
+// already understands. Only docs.google.com is ever fetched, and only the export URL of a spreadsheet id, so this
+// cannot be pointed at the machine the server runs on or at some other site.
+export const sheetId = link => {
+  const s = String(link || '').trim();
+  const m = s.match(/^https:\/\/docs\.google\.com\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{20,})/);
+  if (!m) return null;
+  const gid = (s.match(/[#&?]gid=(\d+)/) || [])[1];
+  return { id: m[1], gid: gid || null };
+};
+export const sheetCsvUrl = link => {
+  const x = sheetId(link); if (!x) return null;
+  return `https://docs.google.com/spreadsheets/d/${x.id}/export?format=csv${x.gid ? '&gid=' + x.gid : ''}`;
+};
+// Google answers the export with a redirect to a signed address on googleusercontent.com, so the fetch follows
+// redirects, but only to Google's own hosts: the machine the server runs on and every other site stay unreachable.
+const googleHost = h => ['docs.google.com', 'drive.google.com'].includes(h) || /\.googleusercontent\.com$/.test(h);
+export async function fetchSheet(link, { fetchImpl = globalThis.fetch, timeoutMs = 10000, maxBytes = 1000000 } = {}) {
+  let url = sheetCsvUrl(link);
+  if (!url) throw new Error('bad sheet link');
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    for (let hop = 0; hop < 5; hop++) {
+      const r = await fetchImpl(url, { redirect: 'manual', signal: ctl.signal, headers: { accept: 'text/csv,text/plain' } });
+      if (r.status >= 300 && r.status < 400) {
+        const next = r.headers?.get?.('location');
+        if (!next) throw new Error('sheet needs to be shared as a link');
+        const abs = new URL(next, url);
+        if (abs.protocol !== 'https:' || !googleHost(abs.hostname)) throw new Error('sheet needs to be shared as a link');
+        url = abs.toString(); continue;
+      }
+      if (!r.ok) throw new Error(r.status === 404 ? 'no such sheet' : 'sheet not readable');
+      const text = await r.text();
+      if (text.length > maxBytes) throw new Error('sheet too large');
+      if (/^\s*</.test(text)) throw new Error('sheet needs to be shared as a link'); // an HTML login page, not a CSV
+      return text;
+    }
+    throw new Error('sheet needs to be shared as a link');
+  } finally { clearTimeout(timer); }
+}
+
 // Apply a controller action; returns void, mutates room.
 export function apply(room, a, now = Date.now()) {
   const run = room.run;

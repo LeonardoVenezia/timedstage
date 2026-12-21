@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newRoom, newTimer, apply, display, fmt, runInfo, plan, publicRoom } from '../engine.js';
+import { newRoom, newTimer, apply, display, fmt, runInfo, plan, publicRoom, sheetId, sheetCsvUrl, fetchSheet } from '../engine.js';
 import { can } from '../roles.js';
 
 const mk = () => { const r = newRoom('t'); apply(r, { type: 'addTimer', timer: { title: 'A', duration: 100 } }, 0); apply(r, { type: 'addTimer', timer: { title: 'B', duration: 50 } }, 0); return r; };
@@ -392,4 +392,44 @@ test('undo puts the rundown back after the edits that throw work away', () => {
   assert.throws(() => apply(r, { type: 'undo' }), /nothing to undo/);
   // the operator key runs the show but does not edit the rundown
   assert.equal(can('control', 'undo'), true); assert.equal(can('operator', 'undo'), false);
+});
+
+test('a rundown that lives in a Google Sheet: the link is read, and nothing else is ever fetched', async () => {
+  const link = 'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit#gid=123';
+  assert.deepEqual(sheetId(link), { id: '1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms', gid: '123' });
+  assert.equal(sheetCsvUrl(link), 'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/export?format=csv&gid=123');
+  // a link with no gid, and the /u/0/ form Google puts in the address bar
+  assert.equal(sheetCsvUrl('https://docs.google.com/spreadsheets/u/0/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit'),
+    'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/export?format=csv');
+  // and the things that must never be fetched, because the server would be fetching them from inside
+  for (const bad of ['http://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit',
+    'https://localhost:3000/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms',
+    'https://docs.google.com.evil.example/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms',
+    'https://169.254.169.254/latest/meta-data', 'file:///etc/passwd', '', null, 'docs.google.com/spreadsheets/d/short']) {
+    assert.equal(sheetCsvUrl(bad), null, 'refused: ' + bad);
+    await assert.rejects(() => fetchSheet(bad, { fetchImpl: async () => { throw new Error('must not fetch'); } }), /bad sheet link/);
+  }
+  // a real fetch: the URL it asks for, the CSV it returns, and what a login wall looks like
+  let asked = null;
+  const ok = await fetchSheet(link, { fetchImpl: async (u) => { asked = u; return { ok: true, status: 200, text: async () => 'Hora,Charla\n09:00,Apertura' }; } });
+  assert.equal(asked, sheetCsvUrl(link)); assert.match(ok, /Apertura/);
+  // Google answers with a redirect to a signed googleusercontent address: that one is followed
+  const hops = [];
+  const follow = await fetchSheet(link, { fetchImpl: async (u) => { hops.push(new URL(u).hostname);
+    return hops.length === 1
+      ? { status: 307, ok: false, headers: { get: () => 'https://doc-08-4o-sheets.googleusercontent.com/export/x/1Bxi?format=csv' }, text: async () => '' }
+      : { status: 200, ok: true, headers: { get: () => null }, text: async () => 'Hora,Charla\n09:00,Apertura' }; } });
+  assert.match(follow, /Apertura/); assert.deepEqual(hops, ['docs.google.com', 'doc-08-4o-sheets.googleusercontent.com']);
+  // but a redirect that leaves Google is refused, which is what keeps this from being a way to reach anything
+  for (const off of ['http://127.0.0.1:3000/x', 'https://169.254.169.254/latest/meta-data', 'https://evil.example/x.csv', 'https://google.com.evil.example/x']) {
+    await assert.rejects(() => fetchSheet(link, { fetchImpl: async () => ({ status: 302, ok: false, headers: { get: () => off }, text: async () => '' }) }), /shared as a link/, 'refused a redirect to ' + off);
+  }
+  const wall = { ok: false, status: 302, text: async () => '', headers: { get: () => null } };
+  await assert.rejects(() => fetchSheet(link, { fetchImpl: async () => wall }), /shared as a link/, 'a redirect with no address is a login wall, not a rundown');
+  const html = { ok: true, status: 200, text: async () => '<!doctype html><html>Sign in</html>' };
+  await assert.rejects(() => fetchSheet(link, { fetchImpl: async () => html }), /shared as a link/, 'an HTML page is not a rundown');
+  const big = { ok: true, status: 200, text: async () => 'x'.repeat(1000001) };
+  await assert.rejects(() => fetchSheet(link, { fetchImpl: async () => big }), /too large/);
+  const gone = { ok: false, status: 404, text: async () => '' };
+  await assert.rejects(() => fetchSheet(link, { fetchImpl: async () => gone }), /no such sheet/);
 });

@@ -161,6 +161,16 @@ curl -s -X POST -d '{"text":"Will the slides be shared?","name":"Ana"}' "$BASE/a
 curl -s -H "Authorization: Bearer $CTL" "$BASE/api/rooms/$ROOM/questions"
 ```
 
+## A rundown that lives in a Google Sheet
+
+`POST $BASE/api/rooms/$ROOM/sheet` with the **control key** and `{"link":"https://docs.google.com/spreadsheets/d/..."}` returns `{"ok":true,"text":"..."}`: the sheet as CSV, ready for the importer the panel already has.
+
+The server only ever fetches `docs.google.com`, and it follows a redirect only to Google's own hosts (`*.googleusercontent.com`, where the export lands). Anything else, including a redirect that leaves Google, is refused with `400 {"error":"bad sheet link"}`, so this endpoint cannot be pointed at the machine the server runs on. A sheet that is not shared as a link answers with an HTML login page, which is refused too.
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $CTL" -d '{"link":"https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"}' "$BASE/api/rooms/$ROOM/sheet"
+```
+
 ## Live updates
 
 `GET $BASE/api/rooms/$ROOM/events?key=<read key>` is a Server-Sent Events stream. Each message is `data: {"room":{...},"now":...}` and arrives on every change. Use the `now` field to correct your clock against the server's.

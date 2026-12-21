@@ -365,6 +365,8 @@ function render() {
         </div>`).join('')}</div>
         <div class="row"><button data-a="add">${t('addTalk')}</button><button data-a="addh">${t('addSection')}</button><button data-a="csvout" class="link">${t('csvExport')}</button></div>
         <details class="imp" data-k="imp"><summary><b>${t('impT')}</b> <span class="hint">${t('impSum')}</span></summary>
+          <div class="row"><input id="impLink" class="imlink" placeholder="${t('impLinkPh')}" aria-label="${t('impLink')}"><button data-a="imppull">${t('impPull')}</button></div>
+          <p class="hint">${t('impLinkHelp')}</p>
           <textarea id="impText" rows="4" spellcheck="false" placeholder="${t('impPh')}">${esc(imp.text)}</textarea>
           <div class="row"><button data-a="impread">${t('impRead')}</button><button data-a="impfile">${t('impFile')}</button>
             <input type="file" id="csvfile" accept=".csv,text/csv,text/plain,.tsv" hidden></div>
@@ -611,6 +613,18 @@ function bindControls() {
       act({ type: 'importTimers', timers: rows });
       // A rundown written with clock times also tells the room when the event starts.
       if (p.eventStart && !room.startAt) act({ type: 'setStart', time: p.eventStart });
+    }
+    else if (a === 'imppull') {
+      const link = ($('#impLink')?.value || '').trim();
+      if (!link) { alert(t('impLinkAsk')); return; }
+      const b = app.querySelector('[data-a=imppull]'); if (b) { b.disabled = true; b.textContent = t('impPulling'); }
+      fetch(`/api/rooms/${parts[1]}/sheet`, { method: 'POST', body: JSON.stringify({ key, link }) })
+        .then(x => x.json()).catch(e => ({ error: e.message }))
+        .then(r => {
+          const b2 = app.querySelector('[data-a=imppull]'); if (b2) { b2.disabled = false; b2.textContent = t('impPull'); }
+          if (r.error) { alert(`${t('impPullBad')}\n${r.error}`); return; }
+          imp.text = r.text; imp.prev = parseRundown(imp.text); imp.ticks = (imp.prev.rows || []).map(() => true); render();
+        });
     }
     else if (a === 'impclear') { imp = { text: '', prev: null, ticks: [] }; render(); }
     else if (a === 'addh') act({ type: 'addHeading', title: t('newSection') })

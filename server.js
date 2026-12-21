@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { createAccounts, hashPw, checkPw } from './accounts.js';
-import { newRoom, apply, publicRoom, newTimer, autoAdvance, display } from './engine.js';
+import { newRoom, apply, publicRoom, newTimer, autoAdvance, display, fetchSheet } from './engine.js';
 import { can, canOpen, ROLE_HOME, ROLES } from './roles.js';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -261,6 +261,13 @@ http.createServer(async (req, res) => {
       client.close = () => { try { res.write('event: kicked\ndata: {}\n\n'); } catch {} try { res.end(); } catch {} };
       req.on('close', () => { clearInterval(ka); clients.get(room.id)?.delete(client); broadcast(room); }); // and a screen closed
       return;
+    }
+    if ((m = p.match(/^\/api\/rooms\/(\w+)\/sheet$/)) && req.method === 'POST') { // a rundown that lives in a Google Sheet
+      const room = rooms.get(m[1]); if (!room) return gone(res);
+      const b = await body(req);
+      const role = roleForKey(room, b.key); if (!role || !can(role, 'importTimers')) return json(res, 403, { error: 'bad key' });
+      try { return json(res, 200, { ok: true, text: await fetchSheet(b.link) }); }
+      catch (e) { return json(res, 400, { error: e.name === 'AbortError' ? 'sheet timed out' : e.message }); }
     }
     if ((m = p.match(/^\/api\/rooms\/(\w+)\/action$/)) && req.method === 'POST') {
       const room = rooms.get(m[1]); if (!room) return gone(res);
