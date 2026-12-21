@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newRoom, newTimer, apply, display, fmt, runInfo, plan, publicRoom } from '../engine.js';
+import { can } from '../roles.js';
 
 const mk = () => { const r = newRoom('t'); apply(r, { type: 'addTimer', timer: { title: 'A', duration: 100 } }, 0); apply(r, { type: 'addTimer', timer: { title: 'B', duration: 50 } }, 0); return r; };
 
@@ -330,4 +331,22 @@ test('over/under follows the plan through a lunch break, not the sum of duration
   apply(r, { type: 'next' }, one); // the crew comes back at one and starts B
   const i = runInfo(r, one);
   assert.ok(Math.abs(i.overMs) < 1000, 'B is on time at 13:00; adding the durations alone would call it two and a half hours early: ' + i.overMs);
+});
+
+test('chimes: the stage plays them by itself, and they are off until someone turns them on', () => {
+  const r = newRoom('Chimes');
+  assert.deepEqual(publicRoom(r).chimes, [], 'nothing is set up on a new room');
+  apply(r, { type: 'setChimes', chimes: [{ at: 300, on: true }, { at: 60, on: false }, { at: 0, on: true }] });
+  assert.deepEqual(publicRoom(r).chimes, [{ at: 300, on: true }, { at: 60, on: false }, { at: 0, on: true }], 'kept in order, and a chime can be there but off');
+  // the same threshold twice is one chime, and they come back sorted from the latest
+  apply(r, { type: 'setChimes', chimes: [{ at: 60, on: true }, { at: 300, on: true }, { at: 60, on: false }] });
+  assert.deepEqual(publicRoom(r).chimes.map(c => c.at), [300, 60]);
+  // turning them all off
+  apply(r, { type: 'setChimes', chimes: [] }); assert.deepEqual(publicRoom(r).chimes, []);
+  // and it will not take nonsense
+  assert.throws(() => apply(r, { type: 'setChimes', chimes: [{ at: -1, on: true }] }), /bad chime time/);
+  assert.throws(() => apply(r, { type: 'setChimes', chimes: [{ at: 4000, on: true }] }), /bad chime time/);
+  assert.throws(() => apply(r, { type: 'setChimes', chimes: 'yes' }), /bad chimes/);
+  // the operator key may run the show but not set them
+  assert.equal(can('control', 'setChimes'), true); assert.equal(can('operator', 'setChimes'), false);
 });

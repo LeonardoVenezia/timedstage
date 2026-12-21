@@ -12,7 +12,7 @@ export const ACTIONS = [
   'message', 'hideMessage', 'blackout',
   'addTimer', 'updateTimer', 'deleteTimer', 'move', 'addHeading', 'importTimers',
   'rename', 'setStart', 'setSectionStart', 'schedule', 'setStyle',
-  'questionStatus',
+  'questionStatus', 'setChimes',
   'setViewPassword', 'resetViewers', 'rotateReadKey', 'rotateRoleKey',
   'nameConn', 'closeConn',
 ];

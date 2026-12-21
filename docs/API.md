@@ -87,6 +87,7 @@ curl -s -X POST -H "Authorization: Bearer $CTL" -d '{"type":"message","text":"2 
 | `adjust` | `seconds` (number, may be negative) | Add or remove time on the current talk. | control, operator |
 | `fixDelay` | | Accept the delay: over/under goes back to zero and the planned times move by the same amount. | control, operator |
 | `message` | `text`, `color`, `flash`, `visible` | Show a message on the stage screen. A visible message ends a blackout, so nothing sent to the room is swallowed. | control |
+| `setChimes` | `chimes`: `[{at, on}]` (up to 6; `at` is seconds before the end, 0 to 3600) | Sounds the stage screen plays by itself at a threshold: 5 minutes left, 1 minute, time is up. Empty list turns them off. | control |
 | `hideMessage` | | Hide the message. | control |
 | `blackout` | `on` (true or false), `show` (`black` or `clock`) | Put the stage screen in blackout, or take it out. No fields toggles; `show` alone changes what the stage shows while leaving the blackout as it is. The timer keeps running, so the clock is right when the screen comes back. | control, operator |
 | `addTimer` | `timer`: `{title, speaker, notes, duration (seconds), mode, linked}` | Add a talk at the end. | control |

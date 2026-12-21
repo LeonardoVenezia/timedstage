@@ -345,6 +345,7 @@ function render() {
 
       <section><h2>${t('schedule')}</h2>
         <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><label class="chk">${t('eventDate')} <input type="date" id="startDate" value="${room.startDate || ''}"></label><span class="hint">${pl.end ? `${t('total')}: ${durText(pl.total)} · ${t('endsAt')} ${pl.end}${pl.days > 1 ? ' (' + shortDay(pl.endDate) + ')' : ''}` : t('startsHelp')}</span></div>
+        <div class="row chimerow"><span>${t('chimesT')}</span>${[[300, 'chime5'], [60, 'chime1'], [0, 'chimeEnd']].map(([at, k]) => `<label class="chk"><input type="checkbox" data-chime="${at}" ${(room.chimes || []).some(c => c.on && c.at === at) ? 'checked' : ''}> ${t(k)}</label>`).join('')}<span class="hint">${t('chimesHelp')}</span></div>
         <div class="tl">${room.timers.map((x, i) => x.heading ? `<div class="trow hrow" data-id="${x.id}"><span class="hmark">§</span><input data-f="title" class="hin" value="${esc(x.title)}" aria-label="${t('section')}"><input type="time" data-sec="time" class="hstart" value="${x.startAt || ''}" aria-label="${t('secStart')}" title="${t('secStartHint')}"><input type="date" data-sec="date" class="hdate" value="${x.date || ''}" aria-label="${t('eventDate')}"><span class="plan">${planText(pl, pl.rows[i])}</span><details class="menu" data-k="m-${x.id}"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop"><div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div><button data-a="del" class="danger">${t('delSec')}</button></div></details></div>` : `<div class="trow ${x.id === room.run.timerId ? 'cur' : ''}" data-id="${x.id}">
           <button data-a="startid" class="tplay" title="${t('runTalk')}" aria-label="${t('runTalk')} ${i + 1}">▶</button>
           <input data-f="title" value="${esc(x.title)}" placeholder="${t('talkTitle')}" aria-label="${t('talkTitle')}">
@@ -454,12 +455,33 @@ function modView() {
 }
 const BO_TRACE_MS = 20000; // how long the blackout-ended note stays on the panel
 let lastPhase = null;
-function beep(f, ms) { try { const c = beep.c ||= new AudioContext(); const o = c.createOscillator(); o.frequency.value = f; o.connect(c.destination); o.start(); o.stop(c.currentTime + ms / 1000); } catch {} }
+function beep(f, ms) { try { const c = beep.c ||= new AudioContext(); if (c.state === 'suspended') c.resume(); const o = c.createOscillator(); o.frequency.value = f; o.connect(c.destination); o.start(); o.stop(c.currentTime + ms / 1000); } catch {} }
+// Chimes: a sound the stage plays by itself when a talk reaches a threshold, so a speaker hears "five minutes"
+// without anyone at the desk pressing anything. A chime fires when the remaining time CROSSES its threshold from
+// above, which means: not on a reload (nothing to cross), once per talk, and again if the talk is restarted or
+// seeked back before the threshold and runs up to it a second time.
+let chimeState = null;
+const chimedKey = (talkId, at) => `td.chime.${room?.id || ''}.${talkId}.${at}`;
+const wasChimed = (talkId, at) => { try { return sessionStorage.getItem(chimedKey(talkId, at)) === '1'; } catch { return false; } };
+const markChimed = (talkId, at) => { try { sessionStorage.setItem(chimedKey(talkId, at), '1'); } catch {} };
+function chimes(d) {
+  const list = (room.chimes || []).filter(c => c.on);
+  if (parts[2] !== 'output' || !list.length || !d.timer || d.timer.mode !== 'countdown' || !d.running) { chimeState = null; return; }
+  const rem = d.remainingMs;
+  if (!chimeState || chimeState.id !== d.timer.id) { chimeState = { id: d.timer.id, rem }; return; } // first sight of this talk: no chime
+  const prev = chimeState.rem; chimeState.rem = rem;
+  for (const c of list) {
+    const at = c.at * 1000;
+    if (prev > at && rem <= at && !wasChimed(d.timer.id, c.at)) { markChimed(d.timer.id, c.at); beep(c.at === 0 ? 440 : 880, c.at === 0 ? 600 : 250); }
+  }
+}
 function tick() {
   const d = display(room, now()); const big = $('#big'); if (!big) return;
   if (parts[2] === 'output' && room.blackout?.on) { big.textContent = room.blackout.show === 'clock' ? new Date(now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''; return; }
   const key2 = (d.timer?.id || '') + d.phase;
-  if (parts[2] === 'output' && key2 !== lastPhase) { if (lastPhase !== null && d.running) { if (d.phase === 'red') beep(660, 200); if (d.phase === 'overtime') beep(440, 600); } lastPhase = key2; }
+  const endChime = (room.chimes || []).some(c => c.on && c.at === 0);
+  if (parts[2] === 'output' && key2 !== lastPhase) { if (lastPhase !== null && d.running) { if (d.phase === 'red') beep(660, 200); if (d.phase === 'overtime' && !endChime) beep(440, 600); } lastPhase = key2; }
+  chimes(d);
   big.textContent = timerText(d); big.className = 'big ' + (parts[2] === 'output' ? '' : 'sm ') + (d.phase || '');
   if (parts[2] === 'output') { const o = opt(); document.body.classList.remove('dark', 'light', 'green'); document.body.classList.add(o.theme); big.style.fontSize = (d.phase === 'clock' || big.textContent.length > 5 ? o.size * 0.62 : o.size) + 'vw'; }
   const ttl = $('#ttl'); if (ttl) ttl.textContent = d.timer ? `${d.timer.title}${d.timer.speaker ? ' · ' + d.timer.speaker : ''}` : '';
@@ -508,6 +530,10 @@ function bindControls() {
     const r = await act(action); if (!r.ok) alert((await r.json().catch(() => ({}))).error || 'Error'); });
   $('#startAt').onchange = e => act({ type: 'setStart', time: e.target.value });
   if ($('#startDate')) $('#startDate').onchange = e => act({ type: 'setStart', date: e.target.value });
+  app.querySelectorAll('[data-chime]').forEach(i => i.onchange = () => {
+    const on = [...app.querySelectorAll('[data-chime]')].filter(x => x.checked).map(x => ({ at: +x.dataset.chime, on: true }));
+    act({ type: 'setChimes', chimes: on });
+  });
   app.querySelectorAll('[data-sec]').forEach(i => i.onchange = () => {
     const row = i.closest('.hrow');
     act({ type: 'setSectionStart', id: row.dataset.id, time: row.querySelector('[data-sec=time]').value, date: row.querySelector('[data-sec=date]').value });

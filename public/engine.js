@@ -12,6 +12,8 @@ export function newRoom(name = 'Untitled event') {
     message: { text: '', color: 'white', flash: false, visible: false },
     // blackout: the stage screen goes dark (a break, a private moment). The timer keeps running.
     blackout: { on: false, show: 'black' },
+    // chimes: sounds the stage screen plays by itself at a threshold. Empty until someone turns one on.
+    chimes: [],
     version: 0,
   };
 }
@@ -180,6 +182,17 @@ export function apply(room, a, now = Date.now()) {
       if (a.date && !/^\d{4}-\d{2}-\d{2}$/.test(a.date)) throw new Error('bad date');
       t.startAt = a.time.padStart(5, '0'); t.date = a.date || null; break;
     }
+    case 'setChimes': { // sounds the stage plays by itself: [{ at: seconds before the end, on }]
+      if (!Array.isArray(a.chimes)) throw new Error('bad chimes');
+      const seen = new Set(), out = [];
+      for (const c of a.chimes.slice(0, 6)) {
+        const at = Math.round(+c.at);
+        if (!Number.isFinite(at) || at < 0 || at > 3600) throw new Error('bad chime time');
+        if (seen.has(at)) continue;
+        seen.add(at); out.push({ at, on: !!c.on });
+      }
+      out.sort((x, y) => y.at - x.at); room.chimes = out; break;
+    }
     case 'hideMessage': room.message.visible = false; break;
     default: throw new Error('unknown action');
   }
@@ -260,7 +273,7 @@ export function runInfo(room, now = Date.now()) {
   };
 }
 
-export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
+export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, chimes: r.chimes || [], id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
 
 // Linked timers: when a running countdown reaches zero and it is `linked`,
 // start the next timer at the exact moment the previous one ended (no drift).
