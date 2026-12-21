@@ -475,3 +475,35 @@ test('undo also takes back a talk that was just added, and a whole imported rund
   apply(r, { type: 'importTimers', timers: [] });
   assert.deepEqual(publicRoom(r).undo, { label: 'add', title: 'Queda' });
 });
+
+test('rehearsal: the clock runs, nothing counts against the plan, and the rundown comes out untouched', () => {
+  const r = newRoom('Ensayo'); r.startAt = '09:00';
+  const a = newTimer({ title: 'Apertura', duration: 600 }), b = newTimer({ title: 'Charla', duration: 900 });
+  r.timers = [a, b];
+  assert.deepEqual(publicRoom(r).rehearsal, { on: false }, 'off by default');
+  const planBefore = plan(r);
+  // ten minutes late, in a rehearsal: no over/under, and accepting the delay must not move anything
+  const at = new Date(2026, 11, 21, 9, 10, 0).getTime();
+  apply(r, { type: 'setRehearsal', on: true }, at);
+  apply(r, { type: 'start' }, at);
+  const i = runInfo(r, at);
+  assert.equal(i.overMs, null, 'a rehearsal has no over/under');
+  apply(r, { type: 'fixDelay' }, at);
+  assert.equal(r.startShiftMs || 0, 0, 'and accepting a delay does nothing at all');
+  assert.deepEqual(plan(r), planBefore, 'the plan is exactly where it was');
+  assert.equal(runInfo(r, at).estimated, i.estimated, 'the estimated finish does not move either');
+  // walking the rundown in a rehearsal works
+  apply(r, { type: 'next' }, at + 600000);
+  assert.equal(r.run.timerId, b.id, 'the rundown can be walked through');
+  // out of rehearsal: the clock goes back to zero, the rundown is untouched
+  apply(r, { type: 'setRehearsal', on: false }, at + 700000);
+  assert.deepEqual(publicRoom(r).rehearsal, { on: false });
+  assert.equal(r.run.running, false); assert.equal(r.run.timerId, null); assert.equal(r.run.elapsedBase, 0);
+  assert.deepEqual(r.timers.map(t => [t.id, t.duration]), planBefore.rows.map(x => [x.id, r.timers.find(t => t.id === x.id).duration]), 'same talks, same ids');
+  assert.deepEqual(plan(r), planBefore, 'and the same clock times as before the rehearsal');
+  assert.equal(runInfo(r, at + 700000).overMs, null, 'with nothing running there is nothing to compare');
+  apply(r, { type: 'start' }, at + 700000);
+  assert.ok(runInfo(r, at + 700000).overMs != null, 'and once the real show starts, over/under is back');
+  assert.throws(() => apply(r, { type: 'setRehearsal' }), /bad rehearsal/);
+  assert.equal(can('control', 'setRehearsal'), true); assert.equal(can('operator', 'setRehearsal'), false);
+});

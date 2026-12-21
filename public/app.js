@@ -287,11 +287,11 @@ function render() {
     const bl = room.blackout;
     app.innerHTML = bl?.on
       ? `<div class="out blackout">${bl.show === 'clock' ? '<div id="big" class="big bclock"></div>' : ''}</div>` // a blackout means blank: the operator screen carries the link news
-      : `<div class="out ${opt().theme} f-${opt().font}"><div id="big" class="big" style="font-size:${opt().size}vw"></div>${opt().title ? '<div id="ttl" class="ttl"></div>' : ''}<div id="linkbig" class="linkbig"></div>${msgHtml()}</div>`;
+      : `<div class="out ${opt().theme} f-${opt().font}">${room.rehearsal?.on ? `<div class="rehbadge">${t('rehBadge')}</div>` : ''}<div id="big" class="big" style="font-size:${opt().size}vw"></div>${opt().title ? '<div id="ttl" class="ttl"></div>' : ''}<div id="linkbig" class="linkbig"></div>${msgHtml()}</div>`;
   } else if (view === 'operator') {
     if (!key) { app.innerHTML = `<main><h1>${t('notCtl')}</h1><p>${t('notCtlD')}</p></main>`; return; }
     const cur = room.run.timerId;
-    app.innerHTML = `<header class="top"><b>Timedstage</b><span>${t('opT')}</span><button data-a="alerts" class="bell${ALERTS.on ? '' : ' off'}" aria-label="${t('alertsT')}" aria-pressed="${ALERTS.on}" title="${t('alertsT')}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3.6L5.5 15h13L17 11.6V8a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 18a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>${ALERTS.on ? '' : '<line x1="4" y1="4" x2="20" y2="20" stroke="currentColor" stroke-width="1.8"/>'}</svg></button>${langSel()}</header><main class="op">
+    app.innerHTML = `<header class="top"><b>Timedstage</b><span>${t('opT')}${room.rehearsal?.on ? ` · <b class="rehmark">${t('rehBadge')}</b>` : ''}</span><button data-a="alerts" class="bell${ALERTS.on ? '' : ' off'}" aria-label="${t('alertsT')}" aria-pressed="${ALERTS.on}" title="${t('alertsT')}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3.6L5.5 15h13L17 11.6V8a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 18a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>${ALERTS.on ? '' : '<line x1="4" y1="4" x2="20" y2="20" stroke="currentColor" stroke-width="1.8"/>'}</svg></button>${langSel()}</header><main class="op">
       <div id="opAlert" class="opalert" hidden role="status" aria-live="polite"></div>
       <div id="status" class="status"></div>${readoutHtml()}<div id="big" class="big sm"></div><div id="curNotes" class="curnotes"></div>
       <div class="opbtns">${room.run.running ? `<button data-a="pause" class="primary">${t('pause')}</button>` : `<button data-a="start" class="primary">${t('start')}</button>`}<button data-a="next">${t('next')}</button></div>
@@ -379,10 +379,12 @@ function render() {
         ${progHtml()}${screensHtml()}<div id="boEnd" class="boend"></div>
       </section>
 
+      ${room.rehearsal?.on ? `<div class="undobar rehbar"><span><b>${t('rehBadge')}</b> · ${t('rehOn')}</span><button data-a="reh">${t('rehOff')}</button></div>` : ''}
       ${room.undo ? `<div class="undobar"><span>${t('undoT')}: ${t(UNDO_LABEL[room.undo.label] || 'undoEdit')}${room.undo.title ? ` <b>${esc(room.undo.title)}</b>` : ''}${room.undo.label === 'import' && room.undo.title ? ` ${t('impTalks')}` : ''}</span><button data-a="undo">${t('undoBtn')}</button></div>` : ''}
       <section><h2>${t('schedule')}</h2>
         <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><label class="chk">${t('eventDate')} <input type="date" id="startDate" value="${room.startDate || ''}"></label><span class="hint">${pl.end ? `${t('total')}: ${durText(pl.total)} · ${t('endsAt')} ${pl.end}${pl.days > 1 ? ' (' + shortDay(pl.endDate) + ')' : ''}` : t('startsHelp')}</span></div>
-        <div class="row chimerow"><label class="chk"><input type="checkbox" id="preShow" ${room.preShow?.on === false ? '' : 'checked'}> ${t('preShowT')}</label></div>
+        <div class="row chimerow"><label class="chk"><input type="checkbox" id="preShow" ${room.preShow?.on === false ? '' : 'checked'}> ${t('preShowT')}</label><label class="chk"><input type="checkbox" id="reh" ${room.rehearsal?.on ? 'checked' : ''}> ${t('rehT')}</label></div>
+        <p class="hint">${t('rehHelp')}</p>
         <div class="row chimerow"><span>${t('chimesT')}</span>${[[300, 'chime5'], [60, 'chime1'], [0, 'chimeEnd']].map(([at, k]) => `<label class="chk"><input type="checkbox" data-chime="${at}" ${(room.chimes || []).some(c => c.on && c.at === at) ? 'checked' : ''}> ${t(k)}</label>`).join('')}<span class="hint">${t('chimesHelp')}</span></div>
         <div class="tl">${room.timers.map((x, i) => x.heading ? `<div class="trow hrow" data-id="${x.id}"><span class="hmark">§</span><input data-f="title" class="hin" value="${esc(x.title)}" aria-label="${t('section')}"><input type="time" data-sec="time" class="hstart" value="${x.startAt || ''}" aria-label="${t('secStart')}" title="${t('secStartHint')}"><input type="date" data-sec="date" class="hdate" value="${x.date || ''}" aria-label="${t('eventDate')}"><span class="plan">${planText(pl, pl.rows[i])}</span><details class="menu" data-k="m-${x.id}"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop"><div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div><button data-a="del" class="danger">${t('delSec')}</button></div></details></div>` : `<div class="trow ${x.id === room.run.timerId ? 'cur' : ''}" data-id="${x.id}">
           <button data-a="startid" class="tplay" title="${t('runTalk')}" aria-label="${t('runTalk')} ${i + 1}">▶</button>
@@ -614,6 +616,7 @@ function bindControls() {
   $('#startAt').onchange = e => act({ type: 'setStart', time: e.target.value });
   if ($('#startDate')) $('#startDate').onchange = e => act({ type: 'setStart', date: e.target.value });
   if ($('#preShow')) $('#preShow').onchange = e => act({ type: 'setPreShow', on: e.target.checked });
+  if ($('#reh')) $('#reh').onchange = e => act({ type: 'setRehearsal', on: e.target.checked });
   app.querySelectorAll('[data-chime]').forEach(i => i.onchange = () => {
     const on = [...app.querySelectorAll('[data-chime]')].filter(x => x.checked).map(x => ({ at: +x.dataset.chime, on: true }));
     act({ type: 'setChimes', chimes: on });
@@ -714,6 +717,7 @@ function bindControls() {
     else if (a === 'hide') act({ type: 'hideMessage' });
     else if (a === 'blackout') act({ type: 'blackout' });
     else if (a === 'undo') act({ type: 'undo' });
+    else if (a === 'reh') act({ type: 'setRehearsal', on: false });
   });
   app.querySelectorAll('textarea[data-f=notes]').forEach(i => { i.oninput = () => growNotes(i); });
   app.querySelectorAll('[data-f]').forEach(i => i.onchange = () => {

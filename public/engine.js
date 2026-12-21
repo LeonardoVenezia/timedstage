@@ -16,6 +16,8 @@ export function newRoom(name = 'Untitled event') {
     chimes: [],
     // preShow: before the event starts, the stage screen counts down to the planned start. On unless turned off.
     preShow: { on: true },
+    // rehearsal: run the rundown through without it counting against the plan. Off unless someone turns it on.
+    rehearsal: { on: false },
     version: 0,
   };
 }
@@ -199,6 +201,7 @@ export function apply(room, a, now = Date.now()) {
       room.questions.push({ id: id(3), text, name: String(a.name || '').trim().slice(0, 60), at: now, status: 'pending', by: String(a.by || '').slice(0, 20) }); break;
     }
     case 'fixDelay': { // accept the delay: over/under goes back to zero and the plan moves by the same amount
+      if (room.rehearsal?.on) break; // a rehearsal never moves the plan
       const info = runInfo(room, now);
       if (info.overMs != null && Math.abs(info.overMs) >= 1000) {
         if (room.startAt) room.startShiftMs = (room.startShiftMs || 0) + info.overMs;
@@ -253,6 +256,17 @@ export function apply(room, a, now = Date.now()) {
       room.timers = u.timers;
       if (run.timerId && !room.timers.some(t => t.id === run.timerId)) Object.assign(run, { timerId: null, running: false, startedAt: 0, elapsedBase: 0 });
       room.undoNote = { at: now, label: u.label, title: u.title };
+      break;
+    }
+    case 'setRehearsal': { // run it through without touching the plan; leaving it puts the clock back to zero
+      if (a.on === undefined) throw new Error('bad rehearsal');
+      const on = !!a.on;
+      if (on !== !!room.rehearsal?.on) {
+        room.rehearsal = { on };
+        // out of rehearsal the clock goes back to zero, so the real show never starts from a rehearsal's leftovers.
+        // Nothing about the rundown or the plan is touched either way: the times are where they were.
+        if (!on) Object.assign(run, { timerId: null, running: false, startedAt: 0, elapsedBase: 0 });
+      }
       break;
     }
     case 'setPreShow': { // countdown to the event start on the stage screen, before anything is running
@@ -336,7 +350,8 @@ export function runInfo(room, now = Date.now()) {
   // from the event start, so over/under stays on the anchor's day even when the plan carries a real date.
   const plannedEnd = row && row.endMs != null && first ? anchor + (row.endMs - first.atMs) : (i >= 0 && anchor ? anchor + before + dur : 0);
   const left = !timed ? 0 : Math.max(0, d.timer.mode === 'countup' ? dur - d.remainingMs : d.remainingMs);
-  const overMs = plannedEnd ? now + left - plannedEnd : null;
+  // in a rehearsal there is no over/under: the clock runs, the plan does not care
+  const overMs = room.rehearsal?.on ? null : plannedEnd ? now + left - plannedEnd : null;
   let estimated = p.end;
   if (p.end && overMs != null) { // planned finish plus how far behind the run is
     const [h, m] = p.end.split(':').map(Number);
@@ -350,7 +365,7 @@ export function runInfo(room, now = Date.now()) {
   };
 }
 
-export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, chimes: r.chimes || [], preShow: r.preShow || { on: true }, undo: undoLast(r) ? { label: undoLast(r).label, title: undoLast(r).title } : null, undoNote: r.undoNote || null, id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
+export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, chimes: r.chimes || [], preShow: r.preShow || { on: true }, rehearsal: r.rehearsal || { on: false }, undo: undoLast(r) ? { label: undoLast(r).label, title: undoLast(r).title } : null, undoNote: r.undoNote || null, id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
 
 // Linked timers: when a running countdown reaches zero and it is `linked`,
 // start the next timer at the exact moment the previous one ended (no drift).
