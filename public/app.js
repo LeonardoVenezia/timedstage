@@ -1,4 +1,4 @@
-import { display, fmt, parseDuration, plan, toCsv, toSheet, parseRundown, runInfo } from '/engine.js';
+import { display, fmt, parseDuration, plan, toCsv, toSheet, parseRundown, runInfo, exportRoom, readBackup } from '/engine.js';
 import { LANGS, lang, initLang, setLang, t } from '/i18n.js';
 import { ROLES, KEY_FIELD } from '/roles.js';
 const $ = s => document.querySelector(s), app = $('#app');
@@ -401,7 +401,9 @@ function render() {
             <div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div>
             <button data-a="del" class="danger">${t('del')}</button></div></details>
         </div>`).join('')}</div>
-        <div class="row"><button data-a="add">${t('addTalk')}</button><button data-a="addh">${t('addSection')}</button><button data-a="csvout" class="link">${t('csvExport')}</button><button data-a="sheetout" class="link">${t('sheetExport')}</button></div>
+        <div class="row"><button data-a="add">${t('addTalk')}</button><button data-a="addh">${t('addSection')}</button><button data-a="csvout" class="link">${t('csvExport')}</button><button data-a="sheetout" class="link">${t('sheetExport')}</button><button data-a="backup" class="link">${t('backupDl')}</button><button data-a="restorefile" class="link">${t('backupUp')}</button>
+          <input type="file" id="backupfile" accept=".json,application/json" hidden></div>
+        <p class="hint">${t('backupNote')}</p>
         <details class="imp" data-k="imp"><summary><b>${t('impT')}</b> <span class="hint">${t('impSum')}</span></summary>
           <div class="row"><input id="impLink" class="imlink" placeholder="${t('impLinkPh')}" aria-label="${t('impLink')}"><button data-a="imppull">${t('impPull')}</button></div>
           <p class="hint">${t('impLinkHelp')}</p>
@@ -637,6 +639,16 @@ function bindControls() {
     act({ type: 'setSectionStart', id: row.dataset.id, time: row.querySelector('[data-sec=time]').value, date: row.querySelector('[data-sec=date]').value });
   });
   if ($('#bshow')) $('#bshow').onchange = e => act({ type: 'blackout', show: e.target.value });
+  $('#backupfile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const raw = await f.text();
+    let back;
+    try { back = readBackup(raw); } // read it here first, so a bad file never leaves this screen
+    catch (err) { alert(`${t('backupBad')}\n${err.message}`); return; }
+    const count = x => x.timers.filter(t => !t.heading).length, secs = x => x.timers.filter(t => t.heading).length;
+    if (!confirm(`${t('backupAsk')}\n\n${t('backupFrom')} "${back.name}" — ${t('impTalks')}: ${count(back)} · ${t('backupSecs')}: ${secs(back)}\n${t('backupOver')} "${room.name}" — ${t('impTalks')}: ${count(room)} · ${t('backupSecs')}: ${secs(room)}`)) return;
+    act({ type: 'restore', data: raw }); // the file as it came, which is what the server checks again
+  };
   $('#csvfile').onchange = async e => { const f = e.target.files[0]; if (!f) return; imp.text = (await f.text()).replace(/^\ufeff/, ''); imp.prev = parseRundown(imp.text); imp.ticks = (imp.prev.rows || []).map(() => true); e.target.value = ''; render(); };
   if ($('#impText')) $('#impText').oninput = e => { imp.text = e.target.value; };
   app.querySelectorAll('[data-imp]').forEach(c => c.onchange = () => { imp.ticks[+c.dataset.imp] = c.checked; const b = app.querySelector('[data-a=impadd]'); if (b) { const n = imp.rows = (imp.prev?.rows || []).filter((r, i) => imp.ticks[i]).length; b.textContent = `${t('impAdd')} ${n} ${t('impTalks')}`; b.disabled = !n; } });
@@ -697,6 +709,12 @@ function bindControls() {
     else if (a === 'down') act({ type: 'move', id, dir: 1 });
     else if (a === 'del') { if (confirm(t('delAsk'))) act({ type: 'deleteTimer', id }); }
     else if (a === 'add') act({ type: 'addTimer', timer: { title: t('newTalk'), duration: 600 } });
+    else if (a === 'backup') {
+      const u = URL.createObjectURL(new Blob([JSON.stringify(exportRoom(room), null, 2)], { type: 'application/json' }));
+      const l = document.createElement('a'); l.href = u; l.download = (room.name || 'evento').replace(/[^\w-]+/g, '_') + '.timedstage.json'; l.click();
+      setTimeout(() => URL.revokeObjectURL(u), 1000);
+    }
+    else if (a === 'restorefile') { $('#backupfile').click(); }
     else if (a === 'sheetout') {
       const text = toSheet(room);
       const done = () => alert(t('sheetCopied'));

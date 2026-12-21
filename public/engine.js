@@ -120,6 +120,60 @@ export async function fetchSheet(link, { fetchImpl = globalThis.fetch, timeoutMs
   } finally { clearTimeout(timer); }
 }
 
+// The event as a file: the rundown and the settings, nothing about the machine it runs on and no keys. It exists
+// because a room lives in memory until the hosting question is settled, and losing an afternoon of planning to a
+// restart is the kind of thing nobody forgives. Download it, keep it, put it back in a new room in two minutes.
+export const BACKUP = 'timedstage-event';
+export const exportRoom = room => ({
+  app: BACKUP, version: 1, exportedAt: new Date().toISOString(),
+  name: room.name || 'Event',
+  startAt: room.startAt || null, startDate: room.startDate || null, startShiftMs: room.startShiftMs || 0,
+  style: { ...(room.style || {}) },
+  chimes: (room.chimes || []).map(c => ({ at: c.at, on: !!c.on })),
+  preShow: { on: room.preShow?.on !== false },
+  timers: room.timers.map(t => ({
+    title: t.title, speaker: t.speaker || '', notes: t.notes || '', duration: t.duration || 0,
+    mode: t.mode || 'countdown', wrapYellow: t.wrapYellow, wrapRed: t.wrapRed, linked: !!t.linked, heading: !!t.heading,
+    ...(t.heading && t.startAt ? { startAt: t.startAt, date: t.date || null } : {}),
+  })),
+});
+
+// Read a backup back. Anything that is not a backup of this app is refused rather than half applied, because a
+// half-restored rundown in front of a room is worse than none.
+export function readBackup(data) {
+  const d = typeof data === 'string' ? JSON.parse(data) : data;
+  if (!d || d.app !== BACKUP) throw new Error('not a Timedstage event file');
+  if (!Array.isArray(d.timers)) throw new Error('the file has no rundown');
+  if (d.timers.length > 200) throw new Error('too many talks in that file');
+  const timers = d.timers.map(t => {
+    if (!t || typeof t !== 'object') throw new Error('bad talk in the file');
+    const title = String(t.title || '').slice(0, 120);
+    if (!title) throw new Error('a talk in the file has no title');
+    const heading = !!t.heading;
+    const out = newTimer({
+      title, heading,
+      speaker: String(t.speaker || '').slice(0, 120),
+      notes: String(t.notes || '').slice(0, 500),
+      duration: Math.min(86400, Math.max(0, Math.round(+t.duration || 0))),
+      mode: ['countdown', 'countup', 'clock'].includes(t.mode) ? t.mode : 'countdown',
+      wrapYellow: Math.max(0, Math.round(+t.wrapYellow ?? 60)), wrapRed: Math.max(0, Math.round(+t.wrapRed ?? 15)),
+      linked: !!t.linked,
+      ...(heading && t.startAt && /^([01]?\d|2[0-3]):[0-5]\d$/.test(t.startAt) ? { startAt: t.startAt.padStart(5, '0'), date: /^\d{4}-\d{2}-\d{2}$/.test(t.date || '') ? t.date : null } : {}),
+    });
+    return out;
+  });
+  return {
+    name: String(d.name || 'Event').slice(0, 120),
+    startAt: /^([01]?\d|2[0-3]):[0-5]\d$/.test(d.startAt || '') ? String(d.startAt).padStart(5, '0') : null,
+    startDate: /^\d{4}-\d{2}-\d{2}$/.test(d.startDate || '') ? d.startDate : null,
+    startShiftMs: Math.round(+d.startShiftMs || 0),
+    style: d.style && typeof d.style === 'object' ? { ...d.style } : {},
+    chimes: Array.isArray(d.chimes) ? d.chimes.slice(0, 6).map(c => ({ at: Math.min(3600, Math.max(0, Math.round(+c.at || 0))), on: !!c.on })).sort((a, b) => b.at - a.at) : [],
+    preShow: { on: d.preShow?.on !== false },
+    timers,
+  };
+}
+
 // Apply a controller action; returns void, mutates room.
 export function apply(room, a, now = Date.now()) {
   const run = room.run;
@@ -257,6 +311,16 @@ export function apply(room, a, now = Date.now()) {
       room.timers = u.timers;
       if (run.timerId && !room.timers.some(t => t.id === run.timerId)) Object.assign(run, { timerId: null, running: false, startedAt: 0, elapsedBase: 0 });
       room.undoNote = { at: now, label: u.label, title: u.title };
+      break;
+    }
+    case 'restore': { // put a downloaded event back: the rundown, the settings, and a fresh run to go with them
+      const back = readBackup(a.data);
+      snap(room, 'restore', back.name);
+      room.name = back.name; room.timers = back.timers;
+      room.startAt = back.startAt; room.startDate = back.startDate; room.startShiftMs = back.startShiftMs;
+      room.style = back.style; room.chimes = back.chimes; room.preShow = back.preShow;
+      room.schedule = null;
+      Object.assign(run, { timerId: null, running: false, startedAt: 0, elapsedBase: 0 });
       break;
     }
     case 'setRehearsal': { // run it through without touching the plan; leaving it puts the clock back to zero

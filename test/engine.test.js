@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newRoom, newTimer, apply, display, fmt, runInfo, plan, publicRoom, sheetId, sheetCsvUrl, fetchSheet, toSheet, toCsv, parseRundown } from '../engine.js';
+import { newRoom, newTimer, apply, display, fmt, runInfo, plan, publicRoom, sheetId, sheetCsvUrl, fetchSheet, toSheet, toCsv, parseRundown, exportRoom, readBackup } from '../engine.js';
 import { can } from '../roles.js';
 
 const mk = () => { const r = newRoom('t'); apply(r, { type: 'addTimer', timer: { title: 'A', duration: 100 } }, 0); apply(r, { type: 'addTimer', timer: { title: 'B', duration: 50 } }, 0); return r; };
@@ -539,4 +539,53 @@ test('the stage screen can show what comes next, and the room decides', () => {
   assert.equal(publicRoom(r).style.next, false);
   apply(r, { type: 'setStyle', next: true });
   assert.equal(publicRoom(r).style.next, true);
+});
+
+test('an event goes out as a file and comes back identical, in the same room or a new one', () => {
+  const r = newRoom('Congreso Anual'); r.startAt = '09:00'; r.startDate = '2026-12-22'; r.style = { theme: 'light', size: 30 };
+  r.timers = [
+    newTimer({ title: 'Apertura', speaker: 'Ana Ruiz', duration: 1800, notes: 'Micrófono 1' }),
+    newTimer({ title: 'Almuerzo', heading: true, startAt: '13:00' }),
+    newTimer({ title: 'Mesa redonda', speaker: 'Sofía Gil', duration: 2700, notes: 'Tres micrófonos' }),
+  ];
+  apply(r, { type: 'setChimes', chimes: [{ at: 300, on: true }] });
+  const file = JSON.stringify(exportRoom(r));
+  // into the same room
+  const before = JSON.stringify(r.timers);
+  apply(r, { type: 'restore', data: file });
+  assert.equal(JSON.stringify(r.timers.map(t => ({ title: t.title, speaker: t.speaker, notes: t.notes, duration: t.duration }))),
+    JSON.stringify(JSON.parse(before).map(t => ({ title: t.title, speaker: t.speaker, notes: t.notes, duration: t.duration }))), 'same talks, same speakers, same notes');
+  assert.equal(r.startAt, '09:00'); assert.equal(r.startDate, '2026-12-22'); assert.equal(r.style.theme, 'light');
+  assert.deepEqual(r.chimes, [{ at: 300, on: true }]);
+  assert.equal(r.timers[1].startAt, '13:00', 'a section keeps its own start');
+  // into a new room
+  const fresh = newRoom('Otra'); fresh.timers = [newTimer({ title: 'Vieja', duration: 60 })];
+  apply(fresh, { type: 'restore', data: file });
+  assert.equal(fresh.name, 'Congreso Anual'); assert.equal(fresh.timers.length, 3);
+  const times = p => ({ total: p.total, end: p.end, endDate: p.endDate, rows: p.rows.map(x => [x.start, x.end, x.date]) });
+  assert.deepEqual(times(plan(fresh)), times(plan(r)), 'and the clock times are the same in both');
+  assert.equal(fresh.run.timerId, null, 'a restored event starts with nothing running');
+  // the restore itself can be undone, which is what makes it safe to try
+  apply(fresh, { type: 'undo' });
+  assert.deepEqual(fresh.timers.map(t => t.title), ['Vieja'], 'undo puts back what the restore replaced');
+});
+
+test('a broken, other-version or other-product file is refused and nothing is touched', () => {
+  const r = newRoom('Intacta'); r.startAt = '10:00';
+  r.timers = [newTimer({ title: 'A', duration: 600 }), newTimer({ title: 'B', duration: 900 })];
+  const before = JSON.stringify({ timers: r.timers, name: r.name, startAt: r.startAt, undo: r.undo || null });
+  const bad = [
+    ['not json at all', /Unexpected|JSON/],
+    [JSON.stringify({ app: 'otro-producto', timers: [] }), /not a Timedstage event file/],
+    [JSON.stringify({ app: 'timedstage-event', version: 99 }), /no rundown|not a Timedstage/],
+    [JSON.stringify({ app: 'timedstage-event' }), /no rundown/],
+    [JSON.stringify({ app: 'timedstage-event', timers: [{ speaker: 'sin titulo' }] }), /no title/],
+    [JSON.stringify({ app: 'timedstage-event', timers: Array.from({ length: 201 }, (_, i) => ({ title: 'T' + i })) }), /too many talks/],
+    [JSON.stringify({ app: 'timedstage-event', timers: ['no soy una charla'] }), /bad talk/],
+  ];
+  for (const [data, why] of bad) {
+    assert.throws(() => apply(r, { type: 'restore', data }), why);
+    assert.equal(JSON.stringify({ timers: r.timers, name: r.name, startAt: r.startAt, undo: r.undo || null }), before, 'the room is exactly as it was after: ' + String(why));
+  }
+  assert.equal(plan(r).rows.length, 2, 'and the plan still works');
 });
