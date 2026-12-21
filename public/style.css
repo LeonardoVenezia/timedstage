@@ -196,3 +196,24 @@ body.print .agenda li.hd { border-bottom: none; }
 body.print .agenda li.day { border-bottom: 1px solid #111; color: #111; }
 body.print .agenda .dur, body.print .agenda .sp, body.print .agenda .note { color: #333; }
 .printbtn { margin-left: auto; }
+
+/* The person calling the show is often standing at the side of the room with a phone. Big targets, no
+   sideways scrolling, the controls above the fold, and the screen kept awake so it does not lock mid-show. */
+@media (max-width:520px) {
+  main.op { padding: 8px 10px calc(14px + env(safe-area-inset-bottom)); max-width: 100%; }
+  main.op .big { font-size: 17vw; margin: 4px 0 6px; }
+  main.op .status, main.op .readout { font-size: .82em; }
+  .opbtns { gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+  .opbtns button { flex: 1 1 45%; max-width: none; min-height: 56px; padding: 14px 8px; font-size: 1.05em; touch-action: manipulation; }
+  .opbtns button.primary { flex: 1 1 100%; min-height: 64px; font-size: 1.2em; }
+  .opbtns.small button { flex: 1 1 45%; min-height: 52px; padding: 12px 6px; font-size: .95em; }
+  .opbtns button[data-a=adjsel] { flex: 1 1 25%; }
+  .opbtns .stepsel { flex: 1 1 45%; min-height: 44px; font-size: 1em; }
+  main.op .readout > span { min-height: 32px; display: inline-flex; align-items: center; gap: 4px; }
+  main.op .readout .ou { min-height: 48px; min-width: 110px; padding: 10px 14px; font-size: .95em; }
+  .op .agenda li { padding: 10px; font-size: 1em; }
+  .op .agenda li button { min-width: 56px; min-height: 48px; font-size: 1.1em; touch-action: manipulation; }
+  .op .readout { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; }
+  .top { padding: 8px 10px; }
+}
+@media (pointer: coarse) { button, select { touch-action: manipulation; } }

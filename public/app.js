@@ -276,6 +276,7 @@ function render() {
   pending = false;
   if (view !== 'agenda') document.body.classList.remove('print');
   if (view === 'output') {
+    keepAwake();
     const bl = room.blackout;
     app.innerHTML = bl?.on
       ? `<div class="out blackout">${bl.show === 'clock' ? '<div id="big" class="big bclock"></div>' : ''}</div>` // a blackout means blank: the operator screen carries the link news
@@ -289,7 +290,7 @@ function render() {
       <div class="opbtns small"><button data-a="prev">${t('prev')}</button><button data-a="adj" data-s="-60">${t('minus1')}</button><button data-a="adj" data-s="60">${t('plus1')}</button><button data-a="blackout" class="bo${room.blackout?.on ? ' on' : ''}">${room.blackout?.on ? t('blackoutOn') : t('blackout')}</button></div>
       <div class="opbtns small"><button data-a="adjsel" data-sign="-1">− <span class="sv"></span></button><select id="adjStep" class="stepsel">${STEPS.map(x => `<option value="${x.s}">${x.label}</option>`).join('')}</select><button data-a="adjsel" data-sign="1">+ <span class="sv"></span></button></div>${progHtml()}${screensHtml()}<div id="boEnd" class="boend"></div>
       <ol class="agenda">${room.timers.map(x => x.heading ? `<li class="hd"><b>${esc(x.title)}</b></li>` : `<li class="${x.id === cur ? 'cur' : ''}" data-id="${x.id}"><div><b>${esc(x.title)}</b>${x.speaker ? ` <span class="sp">${esc(x.speaker)}</span>` : ''}</div><div class="row"><span class="dur">${durText(x.duration)}</span><button data-a="startid" aria-label="${t('runTalk')}">▶</button></div></li>`).join('')}</ol></main>`;
-    bindLang(); bindOU();
+    bindLang(); bindOU(); keepAwake();
     app.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const k = b.dataset.a, id = b.closest('[data-id]')?.dataset.id;
       act(k === 'adj' ? { type: 'adjust', seconds: +b.dataset.s } : k === 'startid' ? { type: 'start', id } : { type: k }); });
   } else if (view === 'agenda') {
@@ -474,6 +475,18 @@ function modView() {
   };
   load(); setInterval(load, 3000);
 }
+// A phone that locks in the middle of a talk is a phone the operator has to wake with one hand while the
+// speaker waits. The screens that are watched, not touched, ask the browser to keep the screen awake; a browser
+// without the API, or a page in the background, simply does nothing.
+let wakeLock = null;
+const keepAwake = async () => {
+  try {
+    if (!navigator.wakeLock || wakeLock) return;
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch {}
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ['operator', 'output'].includes(parts[2])) keepAwake(); });
 const BO_TRACE_MS = 20000; // how long the blackout-ended note stays on the panel
 let lastPhase = null;
 function beep(f, ms) { try { const c = beep.c ||= new AudioContext(); if (c.state === 'suspended') c.resume(); const o = c.createOscillator(); o.frequency.value = f; o.connect(c.destination); o.start(); o.stop(c.currentTime + ms / 1000); } catch {} }

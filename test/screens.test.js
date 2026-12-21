@@ -97,3 +97,23 @@ test('the agenda carries a printable sheet, and ?print=1 leaves only the sheet',
   assert.match(i18n, /printBtn: 'Print'/, 'the button is translated');
   assert.match(i18n, /printBtn: 'Imprimir'/);
 });
+
+test('the operator screen is usable from a phone, and the watched screens stay awake', () => {
+  const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const phone = css.slice(css.indexOf('@media (max-width:520px)'));
+  assert.ok(phone.length > 200, 'there is a phone layout for the operator screen');
+  // a target you can hit with a thumb, not a mouse
+  for (const sel of ['.opbtns button', '.opbtns.small button', '.op .agenda li button', 'main.op .readout .ou']) {
+    const rule = new RegExp(`${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^{]*\\{[^}]*min-height: (\\d+)px`).exec(phone);
+    assert.ok(rule, 'the phone layout sizes ' + sel);
+    assert.ok(Number(rule[1]) >= 44, `${sel} must be at least 44px tall on a phone, got ${rule[1]}`);
+  }
+  assert.match(phone, /flex-wrap: wrap/, 'the rows of buttons wrap instead of squeezing');
+  assert.match(phone, /env\(safe-area-inset-bottom\)/, 'the bottom of the page keeps clear of the iPhone home bar');
+  assert.match(phone, /touch-action: manipulation/, 'a tap does not wait for a double-tap that will never come');
+  // and a phone that locks mid-show is a phone the operator has to wake with one hand
+  assert.match(app, /navigator\.wakeLock\.request\('screen'\)/, 'the operator and stage screens ask to stay awake');
+  assert.match(app, /visibilitychange[\s\S]{0,160}keepAwake/, 'and ask again when the page comes back to the front');
+  assert.match(app, /keepAwake\(\)/, 'the request is made when those screens are drawn');
+});
