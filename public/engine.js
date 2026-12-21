@@ -33,12 +33,14 @@ const endBlackout = (room, by, text = '', now = Date.now()) => {
   room.blackoutNote = { at: now, by, text: String(text || '').slice(0, 120) };
 };
 
-export function newTimer({ title = 'Timer', speaker = '', notes = '', duration = 300, mode = 'countdown', wrapYellow = 60, wrapRed = 15, linked = false, heading = false, startAt = null, date = null } = {}) {
+export function newTimer({ title = 'Timer', speaker = '', notes = '', duration = 300, mode = 'countdown', wrapYellow = 60, wrapRed = 15, linked = false, heading = false, startAt = null, date = null, brk = 0 } = {}) {
   return {
     id: id(3), title, speaker: heading ? '' : speaker, notes: heading ? '' : String(notes || '').slice(0, 500),
     duration: heading ? 0 : Math.max(0, Math.round(duration)), mode, wrapYellow, wrapRed, linked: !!linked && !heading, heading: !!heading,
     // a section may pin its own start: a lunch break, or day two of a congress
     ...(heading && startAt ? { startAt: String(startAt).slice(0, 5), date: date || null } : {}),
+    // ...and it may say how long it lasts, so the afternoon starts after the break instead of at 13:00 sharp
+    ...(heading && +brk > 0 ? { brk: Math.min(86400, Math.round(+brk)) } : {}),
   };
 }
 
@@ -304,6 +306,11 @@ export function apply(room, a, now = Date.now()) {
       const t = room.timers.find(x => x.id === a.id);
       if (!t || !t.heading) throw new Error('no such section');
       snap(room, 'secStart', t.title);
+      if (a.brk !== undefined) { // how long the break lasts, in seconds; 0 or empty means "just marks a time"
+        const n = Math.round(+a.brk || 0);
+        if (!(n >= 0 && n <= 86400)) throw new Error('bad break');
+        if (n) t.brk = n; else delete t.brk;
+      }
       if (!a.time) { delete t.startAt; delete t.date; break; }
       if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(a.time)) throw new Error('bad time');
       if (a.date && !/^\d{4}-\d{2}-\d{2}$/.test(a.date)) throw new Error('bad date');
@@ -406,23 +413,39 @@ export function plan(room) {
   const shift = room.startShiftMs || 0, tz = zoneOf(room);
   const firstDay = /^\d{4}-\d{2}-\d{2}$/.test(room.startDate || '') ? room.startDate : dayOf(Date.now(), tz);
   let at = has ? atClock(firstDay, room.startAt, tz) + shift : null;
+  let prevId = null;
   let total = 0;
+  const warns = [];
   const rows = room.timers.map(t => {
     if (t.heading) {
       if (t.startAt) { // pinned: this is where the clock jumps, and where a new day can begin
         const day = /^\d{4}-\d{2}-\d{2}$/.test(t.date || '') ? t.date : (at != null ? dayOf(at, tz) : firstDay);
-        at = atClock(day, t.startAt, tz) + shift;
+        const pinned = atClock(day, t.startAt, tz) + shift;
+        // pinning a section before the running plan reaches it would silently swallow whatever was there
+        if (at != null && pinned < at) warns.push({ kind: 'overlap', id: t.id, otherId: prevId, ms: at - pinned });
+        at = pinned;
       }
-      return { id: t.id, start: at != null ? clockOf(at, tz) : null, end: at != null ? clockOf(at, tz) : null, date: at != null ? dayOf(at, tz) : null, atMs: at, endMs: at };
+      const brk = t.brk ? t.brk * 1000 : 0;
+      const row = { id: t.id, start: at != null ? clockOf(at, tz) : null, end: at != null ? clockOf(at + brk, tz) : null, date: at != null ? dayOf(at, tz) : null, atMs: at, endMs: at != null ? at + brk : null };
+      if (at != null && brk) at += brk;
+      prevId = t.id;
+      return row;
     }
     const dur = t.duration * 1000;
+    if (t.startAt) { // a talk can pin its own start too; that is how the afternoon picks up after a lunch
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(t.date || '') ? t.date : (at != null ? dayOf(at, tz) : firstDay);
+      const pinned = atClock(day, t.startAt, tz) + shift;
+      if (at != null && pinned < at) warns.push({ kind: 'overlap', id: t.id, otherId: prevId, ms: at - pinned });
+      at = pinned;
+    }
     const row = { id: t.id, start: at != null ? clockOf(at, tz) : null, end: at != null ? clockOf(at + dur, tz) : null, date: at != null ? dayOf(at, tz) : null, atMs: at, endMs: at != null ? at + dur : null };
     if (at != null) at += dur;
     total += t.duration;
+    prevId = t.id;
     return row;
   });
   const dates = [...new Set(rows.map(r => r.date).filter(Boolean))];
-  return { total, end: at != null ? clockOf(at, tz) : null, endDate: at != null ? dayOf(at, tz) : null, days: dates.length, rows };
+  return { total, end: at != null ? clockOf(at, tz) : null, endDate: at != null ? dayOf(at, tz) : null, days: dates.length, rows, warns, start: rows.find(r => r.start)?.start || null };
 }
 // The wall clock the rundown is planned from: the planned start plus any delay the crew accepted,
 // or, without a planned start, the moment the run began.

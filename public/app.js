@@ -127,7 +127,7 @@ const agendaHtml = pl => {
     const r = pl.rows.find(y => y.id === x.id);
     let head = '';
     if (r && r.date && pl.days > 1 && r.date !== day) { day = r.date; head = `<li class="day"><b>${shortDay(r.date)}</b></li>`; }
-    if (x.heading) return head + `<li class="hd"><b>${esc(x.title)}</b>${x.startAt ? ` <span class="hdtime">${esc(x.startAt)}</span>` : ''}</li>`;
+    if (x.heading) return head + `<li class="hd"><b>${esc(x.title)}</b>${r && r.start ? ` <span class="hdtime">${esc(planText(pl, r, false))}</span>` : ''}</li>`;
     return head + `<li class="${x.id === room.run.timerId ? 'cur' : ''}"><div><b>${esc(x.title)}</b>${x.speaker ? ` <span class="sp">${esc(x.speaker)}</span>` : ''}${notes && x.notes ? `<div class="note">${esc(x.notes)}</div>` : ''}${x.id === room.run.timerId ? ` <em class="now">${t('now')}</em>` : ''}</div><span class="dur">${planText(pl, r, false) ? planText(pl, r, false) + ' · ' : ''}${durText(x.duration)}</span></li>`;
   }).join('');
   return `<ol class="agenda">${items}</ol>`;
@@ -403,11 +403,11 @@ function render() {
       ${room.rehearsal?.on ? `<div class="undobar rehbar"><span><b>${t('rehBadge')}</b> · ${t('rehOn')}</span><button data-a="reh">${t('rehOff')}</button></div>` : ''}
       ${room.undo ? `<div class="undobar"><span>${t('undoT')}: ${t(UNDO_LABEL[room.undo.label] || 'undoEdit')}${room.undo.title ? ` <b>${esc(room.undo.title)}</b>` : ''}${room.undo.label === 'import' && room.undo.title ? ` ${t('impTalks')}` : ''}</span><button data-a="undo">${t('undoBtn')}</button></div>` : ''}
       <section><h2>${t('schedule')}</h2>
-        <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><label class="chk">${t('eventDate')} <input type="date" id="startDate" value="${room.startDate || ''}"></label><label class="chk">${t('tzT')} <select id="tz">${tzOptions()}</select></label><span class="hint">${pl.end ? `${t('total')}: ${durText(pl.total)} · ${t('endsAt')} ${pl.end}${pl.days > 1 ? ' (' + shortDay(pl.endDate) + ')' : ''}` : t('startsHelp')}</span></div>
+        <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><label class="chk">${t('eventDate')} <input type="date" id="startDate" value="${room.startDate || ''}"></label><label class="chk">${t('tzT')} <select id="tz">${tzOptions()}</select></label><span class="hint">${pl.end ? `${t('totalTalks')}: ${durText(pl.total)} · ${t('fromTo')} ${pl.start} ${t('to')} ${pl.end}${pl.days > 1 ? ' (' + shortDay(pl.endDate) + ')' : ''}` : t('startsHelp')}</span></div>
         <div class="row chimerow"><label class="chk"><input type="checkbox" id="preShow" ${room.preShow?.on === false ? '' : 'checked'}> ${t('preShowT')}</label><label class="chk"><input type="checkbox" id="reh" ${room.rehearsal?.on ? 'checked' : ''}> ${t('rehT')}</label></div>
         <p class="hint">${t('rehHelp')}</p>
         <div class="row chimerow"><span>${t('chimesT')}</span>${[[300, 'chime5'], [60, 'chime1'], [0, 'chimeEnd']].map(([at, k]) => `<label class="chk"><input type="checkbox" data-chime="${at}" ${(room.chimes || []).some(c => c.on && c.at === at) ? 'checked' : ''}> ${t(k)}</label>`).join('')}<span class="hint">${t('chimesHelp')}</span></div>
-        <div class="tl">${room.timers.map((x, i) => x.heading ? `<div class="trow hrow" data-id="${x.id}"><span class="hmark">§</span><input data-f="title" class="hin" value="${esc(x.title)}" aria-label="${t('section')}"><input type="time" data-sec="time" class="hstart" value="${x.startAt || ''}" aria-label="${t('secStart')}" title="${t('secStartHint')}"><input type="date" data-sec="date" class="hdate" value="${x.date || ''}" aria-label="${t('eventDate')}"><span class="plan">${planText(pl, pl.rows[i])}</span><details class="menu" data-k="m-${x.id}"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop"><div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div><button data-a="del" class="danger">${t('delSec')}</button></div></details></div>` : `<div class="trow ${x.id === room.run.timerId ? 'cur' : ''}" data-id="${x.id}">
+        <div class="tl">${room.timers.map((x, i) => x.heading ? `<div class="trow hrow" data-id="${x.id}"><span class="hmark">§</span><input data-f="title" class="hin" value="${esc(x.title)}" aria-label="${t('section')}"><input type="time" data-sec="time" class="hstart" value="${x.startAt || ''}" aria-label="${t('secStart')}" title="${t('secStartHint')}"><input type="date" data-sec="date" class="hdate" value="${x.date || ''}" aria-label="${t('eventDate')}"><input data-sec="brk" class="hdur" value="${x.brk ? durText(x.brk) : ''}" placeholder="${t('secBreakPh')}" title="${t('secBreakHint')}" aria-label="${t('secBreak')}"><span class="plan">${planText(pl, pl.rows[i])}</span><details class="menu" data-k="m-${x.id}"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop"><div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div><button data-a="del" class="danger">${t('delSec')}</button></div></details></div>` : `<div class="trow ${x.id === room.run.timerId ? 'cur' : ''}" data-id="${x.id}">
           <button data-a="startid" class="tplay" title="${t('runTalk')}" aria-label="${t('runTalk')} ${i + 1}">▶</button>
           <input data-f="title" value="${esc(x.title)}" placeholder="${t('talkTitle')}" aria-label="${t('talkTitle')}">
           <input data-f="speaker" value="${esc(x.speaker)}" placeholder="${t('speaker')}" aria-label="${t('speaker')}">
@@ -421,6 +421,7 @@ function render() {
             <div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div>
             <button data-a="del" class="danger">${t('del')}</button></div></details>
         </div>`).join('')}</div>
+        ${(pl.warns || []).map(w => { const a = room.timers.find(x => x.id === w.id), b = room.timers.find(x => x.id === w.otherId); return `<p class="hint bad">${t('overlapWarn')}: <b>${esc(a?.title || '')}</b> · ${t('overlapOver')} <b>${esc(b?.title || '')}</b> (${fmt(w.ms)})</p>`; }).join('')}
         <div class="row"><button data-a="add">${t('addTalk')}</button><button data-a="addh">${t('addSection')}</button><button data-a="csvout" class="link">${t('csvExport')}</button><button data-a="sheetout" class="link">${t('sheetExport')}</button><button data-a="backup" class="link">${t('backupDl')}</button><button data-a="restorefile" class="link">${t('backupUp')}</button>
           <input type="file" id="backupfile" accept=".json,application/json" hidden></div>
         <p class="hint">${t('backupNote')}</p>
@@ -657,7 +658,9 @@ function bindControls() {
   });
   app.querySelectorAll('[data-sec]').forEach(i => i.onchange = () => {
     const row = i.closest('.hrow');
-    act({ type: 'setSectionStart', id: row.dataset.id, time: row.querySelector('[data-sec=time]').value, date: row.querySelector('[data-sec=date]').value });
+    // a section can carry a length: the afternoon starts after the break, unless a talk pins its own hour
+    const brk = row.querySelector('[data-sec=brk]');
+    act({ type: 'setSectionStart', id: row.dataset.id, time: row.querySelector('[data-sec=time]').value, date: row.querySelector('[data-sec=date]').value, brk: brk ? (parseDuration(brk.value) || 0) : undefined });
   });
   if ($('#bshow')) $('#bshow').onchange = e => act({ type: 'blackout', show: e.target.value });
   $('#backupfile').onchange = async e => {

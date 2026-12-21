@@ -642,3 +642,29 @@ test('nothing is late before the event starts', () => {
   // and once the event's start has passed, the estimate carries the drift instead of hiding it
   assert.notEqual(runInfo(room(), late).estimated, runInfo(room(), late).endsAt);
 });
+
+test('a section can last a while, and the plan picks up after it', () => {
+  const r = newRoom('Congreso');
+  apply(r, { type: 'addTimer', timer: { title: 'Mañana', duration: 3600 } }, 0);
+  apply(r, { type: 'addTimer', timer: { title: 'Almuerzo', heading: true } }, 0);
+  const sec = r.timers[1].id;
+  apply(r, { type: 'addTimer', timer: { title: 'Tarde', duration: 1800 } }, 0);
+  apply(r, { type: 'setStart', time: '11:00', date: '2026-12-22' }, 0);
+  apply(r, { type: 'setSectionStart', id: sec, time: '13:00', brk: 3600 }, 0);
+  let p = plan(r);
+  assert.deepEqual([p.rows[1].start, p.rows[1].end], ['13:00', '14:00'], 'the break has a length of its own');
+  assert.equal(p.rows[2].start, '14:00', 'the afternoon starts when the lunch ends, not when it begins');
+  assert.equal(p.end, '14:30');
+  assert.equal(p.warns.length, 0);
+  // a section pinned on top of a talk that is still running is reported, not silently swallowed
+  apply(r, { type: 'setSectionStart', id: sec, time: '11:30', brk: 3600 }, 0);
+  p = plan(r);
+  assert.equal(p.warns.length, 1);
+  assert.equal(p.warns[0].kind, 'overlap');
+  assert.equal(p.warns[0].id, sec);
+  // without a length a section only marks a time, exactly as before
+  apply(r, { type: 'setSectionStart', id: sec, time: '13:00', brk: 0 }, 0);
+  p = plan(r);
+  assert.equal(p.rows[1].end, '13:00');
+  assert.equal(p.rows[2].start, '13:00');
+});
