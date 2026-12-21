@@ -454,8 +454,12 @@ export function runInfo(room, now = Date.now()) {
   // from the event start, so over/under stays on the anchor's day even when the plan carries a real date.
   const plannedEnd = row && row.endMs != null && first ? anchor + (row.endMs - first.atMs) : (i >= 0 && anchor ? anchor + before + dur : 0);
   const left = !timed ? 0 : Math.max(0, d.timer.mode === 'countup' ? dur - d.remainingMs : d.remainingMs);
-  // in a rehearsal there is no over/under: the clock runs, the plan does not care
-  const overMs = room.rehearsal?.on ? null : plannedEnd ? now + left - plannedEnd : null;
+  // in a rehearsal there is no over/under: the clock runs, the plan does not care.
+  // Before the event's own start there is nothing to be late for either: a room dated tomorrow, started
+  // tonight to try it out, used to read "3 hours late" because the plan anchored on today.
+  const startsAt = room.startAt ? atClock(room.startDate || dayOf(now, zoneOf(room)), room.startAt, zoneOf(room)) + (room.startShiftMs || 0) : null;
+  const notYet = startsAt != null && now < startsAt;
+  const overMs = room.rehearsal?.on || notYet ? null : plannedEnd ? now + left - plannedEnd : null;
   let estimated = p.end;
   if (p.end && overMs != null) { // planned finish plus how far behind the run is
     const [h, m] = p.end.split(':').map(Number);

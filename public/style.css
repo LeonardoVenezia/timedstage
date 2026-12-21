@@ -8,6 +8,7 @@ h2{font-size:1.15em;margin:0 0 6px;display:flex;align-items:center;gap:10px}
 .n{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#2d6cdf;color:#fff;font-size:.8em}
 section{background:#161922;border:1px solid #23262d;border-radius:12px;padding:16px;margin:16px 0}
 .hint{color:#8b93a1;font-size:.9em;margin:4px 0 10px}
+.hdtime{color:#8b93a1;font-size:.9em}
 .lbl{font-size:.85em;color:#8b93a1}
 button,.btn,input,select{font:inherit;color:#e8eaee;background:#222631;border:1px solid #373c49;border-radius:8px;padding:8px 12px}
 button,.btn{cursor:pointer;text-decoration:none;display:inline-block}
@@ -204,7 +205,7 @@ body.print main { max-width: 760px; }
 body.print .agenda li { background: #fff; color: #111; border: none; border-bottom: 1px solid #ccc; border-radius: 0; margin: 0; }
 body.print .agenda li.hd { border-bottom: none; }
 body.print .agenda li.day { border-bottom: 1px solid #111; color: #111; }
-body.print .agenda .dur, body.print .agenda .sp, body.print .agenda .note { color: #333; }
+body.print .agenda .dur, body.print .agenda .sp, body.print .agenda .note, body.print .agenda .hdtime { color: #333; }
 .printbtn { margin-left: auto; }
 
 /* The person calling the show is often standing at the side of the room with a phone. Big targets, no

@@ -622,3 +622,23 @@ test('a room can live on its own clock, and every reading follows it', () => {
   const other = newRoom('Otra'); apply(other, { type: 'restore', data: file });
   assert.equal(other.tz, 'America/Mexico_City', 'the file carries the zone');
 });
+
+test('nothing is late before the event starts', () => {
+  // an organizer who builds tomorrow's event tonight and presses Start to try it out must not see a red
+  // "3 hours late": the plan is anchored on the event's own day, and until that moment there is no drift
+  const room = () => {
+    const r = newRoom('Congreso');
+    apply(r, { type: 'addTimer', timer: { title: 'Apertura', duration: 900 } }, 0);
+    apply(r, { type: 'setStart', time: '09:00', date: '2026-12-22' }, 0);
+    apply(r, { type: 'start' }, 0);
+    return r;
+  };
+  const tonight = Date.parse('2026-12-21T12:08:00-03:00');
+  assert.equal(runInfo(room(), tonight).overMs, null, 'the night before, the run is neither late nor ahead');
+  // the same room on its own day, started three hours after its plan: that one really is late
+  const late = Date.parse('2026-12-22T12:08:00-03:00');
+  const over = runInfo(room(), late).overMs;
+  assert.ok(over > 2.5 * 3600 * 1000, 'on the day, hours behind the plan read as hours behind');
+  // and once the event's start has passed, the estimate carries the drift instead of hiding it
+  assert.notEqual(runInfo(room(), late).estimated, runInfo(room(), late).endsAt);
+});

@@ -127,7 +127,7 @@ const agendaHtml = pl => {
     const r = pl.rows.find(y => y.id === x.id);
     let head = '';
     if (r && r.date && pl.days > 1 && r.date !== day) { day = r.date; head = `<li class="day"><b>${shortDay(r.date)}</b></li>`; }
-    if (x.heading) return head + `<li class="hd"><b>${esc(x.title)}</b>${x.startAt ? ` <span class="hint">${esc(x.startAt)}</span>` : ''}</li>`;
+    if (x.heading) return head + `<li class="hd"><b>${esc(x.title)}</b>${x.startAt ? ` <span class="hdtime">${esc(x.startAt)}</span>` : ''}</li>`;
     return head + `<li class="${x.id === room.run.timerId ? 'cur' : ''}"><div><b>${esc(x.title)}</b>${x.speaker ? ` <span class="sp">${esc(x.speaker)}</span>` : ''}${notes && x.notes ? `<div class="note">${esc(x.notes)}</div>` : ''}${x.id === room.run.timerId ? ` <em class="now">${t('now')}</em>` : ''}</div><span class="dur">${planText(pl, r, false) ? planText(pl, r, false) + ' · ' : ''}${durText(x.duration)}</span></li>`;
   }).join('');
   return `<ol class="agenda">${items}</ol>`;
@@ -376,7 +376,8 @@ function render() {
         <div class="row"><a class="btn" href="/docs/api" target="_blank" rel="noopener">${t('apiDocs')}</a></div>
         <p class="hint">${t('apiCtl')}</p></details>
       <details class="card" data-k="guide"><summary><b>${t('howT')}</b> <span class="hint">${t('howS')}</span></summary>
-        <ol><li>${t('how1')}</li>
+        <ol><li>${t('how0')}</li>
+        <li>${t('how1')}</li>
         <li>${t('how2')}</li>
         <li>${t('how3')}</li>
         <li>${t('how4')}</li></ol></details>

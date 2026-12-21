@@ -25,6 +25,7 @@ const D = {
     agendaD: 'List of talks with the current one highlighted.',
     ctlLink: 'Your control link (private)', ctlD: 'This page. Anyone with it can control the timer. Save it: it is the only way back in.',
     opts: 'Stage screen options', howT: 'How this works', howS: '30 seconds',
+    how0: '<b>Save your control link</b> (Share screens): from another computer it is the only way back in.',
     how1: 'Open the <b>stage screen</b> on the speaker\'s monitor (see Share screens, press F11 for fullscreen).',
     how2: 'Press <b>Start</b>. The stage screen counts down by itself.', how3: 'Type a <b>message</b> for the speaker, press Show.', how4: '<b>Next talk</b> moves to the following one.',
     pause: '⏸ Pause', start: '▶ Start', next: 'Next talk ⏭', more: 'More', prev: '⏮ Previous talk', reset: '↺ Restart this talk', plus1: '+1 min', minus1: '−1 min',
@@ -102,6 +103,7 @@ const D = {
     agendaD: 'Lista de charlas con la actual resaltada.',
     ctlLink: 'Tu link de control (privado)', ctlD: 'Esta página. Quien tenga el link puede controlar el timer. Guardalo: es la única forma de volver.',
     opts: 'Opciones de la pantalla', howT: 'Cómo funciona', howS: '30 segundos',
+    how0: '<b>Guardá tu link de control</b> (Compartir pantallas): desde otra computadora es la única forma de volver.',
     how1: 'Abrí la <b>pantalla del escenario</b> en el monitor del orador (en Compartir pantallas; F11 para pantalla completa).',
     how2: 'Apretá <b>Start</b>. La pantalla del escenario cuenta sola.', how3: 'Escribí un <b>mensaje</b> para el orador y apretá Mostrar.', how4: '<b>Siguiente</b> pasa a la charla que sigue.',
     pause: '⏸ Pausa', start: '▶ Start', next: 'Siguiente ⏭', more: 'Más', prev: '⏮ Charla anterior', reset: '↺ Reiniciar esta charla', plus1: '+1 min', minus1: '−1 min',
@@ -158,9 +160,12 @@ const D = {
   }
 };
 export let lang = 'en';
+// A stranger gets the language their browser asks for, not English by default: an Argentine organizer
+// opening the site for the first time should not have to find the switcher before they can read anything.
+const fromBrowser = () => { try { const l = (navigator.languages?.[0] || navigator.language || '').toLowerCase().split('-')[0]; return D[l] ? l : null; } catch { return null; } };
 export function initLang(qs) {
   const c = qs.get('lang') || (() => { try { return localStorage.getItem('lang'); } catch { return null; } })();
-  lang = c && D[c] ? c : 'en';
+  lang = c && D[c] ? c : (fromBrowser() || 'en');
   if (qs.get('lang') && D[qs.get('lang')]) try { localStorage.setItem('lang', lang); } catch {}
   document.documentElement.lang = lang;
 }
