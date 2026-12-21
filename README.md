@@ -88,6 +88,15 @@ Every screen keeps a live feed to the server. What happens when that feed breaks
 - **If the room itself is gone** (for example the server restarted without its data) the screen says the room no longer exists, instead of counting down a show that is not there anymore.
 - **A blackout stays a blackout.** During a blackout the stage screen shows only what the blackout asks for; the link news is on the operator and control screens.
 
+## Bringing in a rundown
+
+Control panel, "Bring in a rundown": paste the cells straight out of Google Sheets or Excel, or choose a CSV file. Nothing is added until you have seen the preview.
+
+- The first row that names at least two columns is read as the header, in any order and in English or Spanish ("Title"/"Título", "Speaker"/"Orador", "Duration"/"Duración", "Notes"/"Notas"). A sheet with no header is read as title, speaker, time, notes, which is the order "Download talks as CSV" writes.
+- Times take `10:00`, `1:00:00`, `10 min`, `10m` or a plain number of minutes.
+- The preview shows the columns it read, one line per talk with a tick box, and what it left out and why: no time, no title, a day separator, or a line that fitted no column. Untick anything you don't want.
+- Ticked talks are added to the end of the rundown. An import never deletes what is already there.
+
 ## Passwords on screens
 
 Control panel, "Passwords": set a password per screen (stage screen, agenda, audience questions), independently. The usual setup is a password on the stage screen and the agenda left open for attendees.

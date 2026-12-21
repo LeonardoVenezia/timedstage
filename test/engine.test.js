@@ -86,7 +86,7 @@ test('plan: clock times from the event start', () => {
   apply(r, { type: 'setStart', time: '' }); assert.equal(r.startAt, null);
 });
 
-import { toCsv, parseCsv } from '../engine.js';
+import { toCsv, parseCsv, parseRundown, parseLength } from '../engine.js';
 test('csv: round trip with quotes, commas and header; bad time rejected', () => {
   const ts = [newTimer({ title: 'Say "hi", all', speaker: 'Ana, B', duration: 330, notes: 'wait for the video, then\ncall Ana' }), newTimer({ title: 'Long', duration: 3725 })];
   const back = parseCsv(toCsv(ts));
@@ -219,3 +219,56 @@ test('runInfo: over/under, progress, time left and the delay fix', () => {
   // the operator can fix a delay; the read key cannot
   assert.equal(runInfo(newRoom(), t0).progress, 0);
 });
+
+test('a rundown from a spreadsheet is read by its header, whatever the column order', () => {
+  const r = parseRundown('Start,Duration,Title,Speaker\n9:30,10:00,Apertura,Ana\n9:40,0:30,Cambio,,\n9:45,25:00,Charla,Luis');
+  assert.equal(r.header, true);
+  assert.deepEqual(r.rows, [
+    { title: 'Apertura', speaker: 'Ana', notes: '', duration: 600 },
+    { title: 'Cambio', speaker: '', notes: '', duration: 30 },
+    { title: 'Charla', speaker: 'Luis', notes: '', duration: 1500 },
+  ]);
+  assert.deepEqual(r.labels, { duration: 'Duration', title: 'Title', speaker: 'Speaker' });
+});
+
+test('a rundown pasted from a Spanish sheet is read by its header and keeps the notes', () => {
+  const tsv = ['Título\tOrador\tDuración\tNotas', 'Apertura\tAna\t10 min\tMic 1', 'Day 2\t\t\t', 'Panel\tLuis\t1:00:00\t'].join('\n');
+  const r = parseRundown(tsv);
+  assert.equal(r.delimiter, '\t');
+  assert.deepEqual(r.rows, [
+    { title: 'Apertura', speaker: 'Ana', notes: 'Mic 1', duration: 600 },
+    { title: 'Panel', speaker: 'Luis', notes: '', duration: 3600 },
+  ]);
+  assert.deepEqual(r.skipped.map(x => x.reason), ['separator'], 'a day separator is dropped, and said so');
+});
+
+test('a rundown with no header still reads the column order the export writes', () => {
+  const r = parseRundown('Intro,,5\nQ&A,Bob,10:00');
+  assert.equal(r.header, false);
+  assert.deepEqual(r.rows.map(x => [x.title, x.speaker, x.duration]), [['Intro', '', 300], ['Q&A', 'Bob', 600]]);
+});
+
+test('a rundown says why it dropped a line instead of failing', () => {
+  const r = parseRundown('title,time\nSin tiempo,\n,5:00\nAlgo,10:00');
+  assert.deepEqual(r.skipped.map(x => x.reason), ['no-time', 'no-title']);
+  assert.deepEqual(r.rows, [{ title: 'Algo', speaker: '', notes: '', duration: 600 }]);
+  const cue = parseRundown('Cue\tCharla\tDuración\n1\tApertura\t10:00');
+  assert.deepEqual(cue.rows, [{ title: 'Apertura', speaker: '', notes: '', duration: 600 }], 'a cue column nobody mapped does not stop the import');
+  assert.deepEqual(cue.skipped, [], 'and it is not reported as a lost line');
+  const empty = parseRundown('   ');
+  assert.equal(empty.ok, false);
+  assert.equal(empty.reason, 'empty');
+});
+
+test('parseLength reads the ways a sheet writes ten minutes', () => {
+  assert.equal(parseLength('10'), 600);
+  assert.equal(parseLength('10:00'), 600);
+  assert.equal(parseLength('10 min'), 600);
+  assert.equal(parseLength('10m'), 600);
+  assert.equal(parseLength('1:00:00'), 3600);
+  assert.equal(parseLength('1h'), 3600);
+  assert.equal(parseLength('0:30'), 30);
+  assert.equal(parseLength(''), null);
+  assert.equal(parseLength('hola'), null);
+});
+

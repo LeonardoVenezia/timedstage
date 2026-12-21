@@ -1,4 +1,4 @@
-import { display, fmt, parseDuration, plan, toCsv, parseCsv, runInfo } from '/engine.js';
+import { display, fmt, parseDuration, plan, toCsv, parseRundown, runInfo } from '/engine.js';
 import { LANGS, lang, initLang, setLang, t } from '/i18n.js';
 import { ROLES, KEY_FIELD } from '/roles.js';
 const $ = s => document.querySelector(s), app = $('#app');
@@ -47,6 +47,25 @@ function drawLink() {
 const act = action => fetch(`/api/rooms/${parts[1]}/action`, { method: 'POST', body: JSON.stringify({ key, action }) });
 // Panel text for the key of each role (roles.js decides which roles there are).
 const KEY_TEXT = { operator: ['opKey', 'opKeyD'], moderator: ['modKey', 'modKeyD'], read: ['readKey', 'readKeyD'] };
+// The import preview lives outside the room state: it is what you are about to add, not part of the show.
+let imp = { text: '', prev: null, ticks: [] };
+const impPrevHtml = () => {
+  const p = imp.prev;
+  if (!p) return '';
+  if (!p.ok) return `<p class="hint bad">${t(p.reason === 'empty' ? 'impEmpty' : 'impNone')}</p>`;
+  const cols = p.labels ? Object.entries({ title: 'impColTitle', speaker: 'impColSpeaker', duration: 'impColDur', notes: 'impColNotes' })
+    .filter(([k]) => p.labels[k]).map(([k, key]) => `${t(key)} ← <b>${esc(p.labels[k])}</b>`).join(' · ') : '';
+  const count = k => p.skipped.filter(x => x.reason === k).length;
+  const why = [['no-time', 'impNoTime'], ['no-title', 'impNoTitle'], ['separator', 'impSep'], ['unmapped', 'impUnmapped'], ['over-limit', 'impOver']]
+    .filter(([k]) => count(k)).map(([k, key]) => `${t(key)}: ${count(k)}`).join(' · ');
+  const ticked = p.rows.filter((r, i) => imp.ticks[i]).length;
+  return `${cols ? `<p class="hint">${t('impCols')}: ${cols}</p>` : ''}
+    <table class="impt"><thead><tr><th></th><th>${t('talkTitle')}</th><th>${t('speaker')}</th><th>${t('timeLbl')}</th></tr></thead><tbody>
+    ${p.rows.map((r, i) => `<tr><td><input type="checkbox" data-imp="${i}" ${imp.ticks[i] ? 'checked' : ''} aria-label="${esc(r.title)}"></td><td>${esc(r.title)}</td><td>${esc(r.speaker)}</td><td class="num">${durText(r.duration)}</td></tr>`).join('')}
+    </tbody></table>
+    <p class="hint">${t('impReady')}: ${p.rows.length}${why ? ` · ${t('impSkip')} (${why})` : ''}</p>
+    <div class="row"><button data-a="impadd" class="primary" ${ticked ? '' : 'disabled'}>${t('impAdd')} ${ticked} ${t('impTalks')}</button><button data-a="impclear">${t('impCancel')}</button></div>`;
+};
 // Timing readout (time of day, over/under, planned and estimated finish) and the room progress bar.
 const readoutHtml = () => `<div class="readout"><span class="tod" id="tod">--:--</span><button id="ou" class="ou" title="${t('fixDelayH')}">—</button><span>${t('endsAt')} <b id="ends">—</b></span><span>${t('estT')} <b id="est">—</b></span></div>`;
 const progHtml = () => `<div class="prog"><div id="pg" class="bar" style="width:0%"></div></div><div class="left" id="left"></div>`;
@@ -200,6 +219,7 @@ function render() {
     const base = `${location.origin}/r/${room.id}`;
     const open = new Set([...app.querySelectorAll('details[open]')].map(d => d.dataset.k));
     if (qs.get('welcome') && !render.seen) { open.add('guide'); render.seen = true; }
+    if (imp.text || imp.prev) open.add('imp');
     const shareLink = (label, desc, url, secret) => `<div class="share"><div><b>${label}</b><div class="hint">${desc}</div><input readonly value="${esc(url)}" onfocus="this.select()"></div><div class="sbtns"><button data-copy="${esc(url)}">${t('copy')}</button>${secret ? '' : `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${t('open')}</a>`}</div></div>`;
     const pl = plan(room);
     const running = room.run.running, msgOn = room.message.visible;
@@ -270,9 +290,13 @@ function render() {
             <div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div>
             <button data-a="del" class="danger">${t('del')}</button></div></details>
         </div>`).join('')}</div>
-        <div class="row"><button data-a="add">${t('addTalk')}</button><button data-a="addh">${t('addSection')}</button>
-          <details class="menu" data-k="csv"><summary class="link">${t('csv')}</summary><div class="pop"><button data-a="csvout">${t('csvExport')}</button><button data-a="csvin">${t('csvImport')}</button><span class="hint">${t('csvHelp')}</span></div></details>
-          <input type="file" id="csvfile" accept=".csv,text/csv,text/plain" hidden></div>
+        <div class="row"><button data-a="add">${t('addTalk')}</button><button data-a="addh">${t('addSection')}</button><button data-a="csvout" class="link">${t('csvExport')}</button></div>
+        <details class="imp" data-k="imp"><summary><b>${t('impT')}</b> <span class="hint">${t('impSum')}</span></summary>
+          <textarea id="impText" rows="4" spellcheck="false" placeholder="${t('impPh')}">${esc(imp.text)}</textarea>
+          <div class="row"><button data-a="impread">${t('impRead')}</button><button data-a="impfile">${t('impFile')}</button>
+            <input type="file" id="csvfile" accept=".csv,text/csv,text/plain,.tsv" hidden></div>
+          <div id="impPrev">${impPrevHtml()}</div>
+        </details>
         <p class="hint">${t('timeHelp')}${room.schedule ? ` ${t('schedAt')}: ${new Date(room.schedule.at).toLocaleString()} (<a href="#" data-a="unsched">${t('cancel')}</a>)` : ''}</p>
       </section>
 
@@ -415,7 +439,9 @@ function bindControls() {
     const r = await act(action); if (!r.ok) alert((await r.json().catch(() => ({}))).error || 'Error'); });
   $('#startAt').onchange = e => act({ type: 'setStart', time: e.target.value });
   if ($('#bshow')) $('#bshow').onchange = e => act({ type: 'blackout', show: e.target.value });
-  $('#csvfile').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const timers = parseCsv((await f.text()).replace(/^\ufeff/, '')); if (!timers.length) throw new Error('empty'); act({ type: 'importTimers', timers }); } catch { alert(t('csvBad')); } e.target.value = ''; };
+  $('#csvfile').onchange = async e => { const f = e.target.files[0]; if (!f) return; imp.text = (await f.text()).replace(/^\ufeff/, ''); imp.prev = parseRundown(imp.text); imp.ticks = (imp.prev.rows || []).map(() => true); e.target.value = ''; render(); };
+  if ($('#impText')) $('#impText').oninput = e => { imp.text = e.target.value; };
+  app.querySelectorAll('[data-imp]').forEach(c => c.onchange = () => { imp.ticks[+c.dataset.imp] = c.checked; const b = app.querySelector('[data-a=impadd]'); if (b) { const n = imp.rows = (imp.prev?.rows || []).filter((r, i) => imp.ticks[i]).length; b.textContent = `${t('impAdd')} ${n} ${t('impTalks')}`; b.disabled = !n; } });
   $('#name').onchange = e => act({ type: 'rename', name: e.target.value });
   app.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); } catch { const i = b.closest('.share').querySelector('input'); i.select(); document.execCommand('copy'); }
@@ -434,7 +460,10 @@ function bindControls() {
     else if (a === 'del') { if (confirm(t('delAsk'))) act({ type: 'deleteTimer', id }); }
     else if (a === 'add') act({ type: 'addTimer', timer: { title: t('newTalk'), duration: 600 } });
     else if (a === 'csvout') { const u = URL.createObjectURL(new Blob(['\ufeff' + toCsv(room.timers)], { type: 'text/csv' })); const l = document.createElement('a'); l.href = u; l.download = (room.name || 'event').replace(/[^\w-]+/g, '_') + '.csv'; l.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
-    else if (a === 'csvin') $('#csvfile').click();
+    else if (a === 'impfile') $('#csvfile').click();
+    else if (a === 'impread') { imp.prev = parseRundown(imp.text); imp.ticks = (imp.prev.rows || []).map(() => true); render(); }
+    else if (a === 'impadd') { const rows = (imp.prev?.rows || []).filter((r, i) => imp.ticks[i]); if (!rows.length) return; imp = { text: '', prev: null, ticks: [] }; act({ type: 'importTimers', timers: rows }); }
+    else if (a === 'impclear') { imp = { text: '', prev: null, ticks: [] }; render(); }
     else if (a === 'addh') act({ type: 'addHeading', title: t('newSection') })
     else if (a === 'unsched') act({ type: 'schedule', at: null });
     else if (a === 'sched') { const v = prompt(t('schedAsk')); if (v === null) return; const mm = v.match(/^(\d{1,2}):(\d{2})$/);

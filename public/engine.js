@@ -248,6 +248,86 @@ export function parseDuration(v) {
   return (+m[1] || 0) * 3600 + +m[2] * 60 + +m[3];
 }
 
+// A rundown as it comes out of a spreadsheet. Google Sheets copies tabs, Excel exports commas or semicolons
+// (Spanish Excel uses semicolons), and every sheet names its columns differently, so this reads the header row
+// instead of trusting the column order. With no header it falls back to the order of `toCsv`.
+const HEADER_WORDS = {
+  title: ['title', 'talk', 'talks', 'session', 'segment', 'item', 'name', 'programme', 'program', 'charla', 'charlas', 'tema', 'titulo', 'bloque', 'contenido', 'actividad'],
+  speaker: ['speaker', 'speakers', 'presenter', 'presenters', 'who', 'orador', 'oradora', 'oradores', 'expositor', 'expositora', 'disertante', 'ponente', 'quien'],
+  duration: ['duration', 'length', 'time', 'minutes', 'mins', 'duracion', 'tiempo', 'min', 'dur'],
+  notes: ['notes', 'note', 'comment', 'comments', 'notas', 'nota', 'observaciones', 'obs', 'comentarios'],
+};
+const plain = v => String(v == null ? '' : v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+// '10' is ten minutes, '10:00' ten minutes, '1:00:00' an hour, '10m' and '10 min' also ten minutes.
+export function parseLength(v) {
+  const s = String(v == null ? '' : v).trim().toLowerCase();
+  if (!s) return null;
+  const mm = s.match(/^(\d+(?:[.,]\d+)?)\s*(?:m|min|mins|minutos?)$/);
+  if (mm) return Math.round(+mm[1].replace(',', '.') * 60);
+  const hh = s.match(/^(\d+(?:[.,]\d+)?)\s*(?:h|hs|horas?)(?:\s*(\d+))?$/);
+  if (hh) return Math.round(+hh[1].replace(',', '.') * 3600 + (+hh[2] || 0) * 60);
+  return parseDuration(s);
+}
+const splitRow = (line, d) => {
+  const out = []; let cur = '', inq = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (inq) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else inq = false; } else cur += c; }
+    else if (c === '"' && !cur.trim()) { inq = true; cur = ''; }
+    else if (c === d) { out.push(cur); cur = ''; }
+    else cur += c;
+  }
+  out.push(cur);
+  return out.map(x => x.trim());
+};
+const isSeparator = v => /^(day|dia|end of day|fin del dia|break|pausa|almuerzo|lunch|coffee|cena|dinner)\b/i.test(plain(v));
+// Returns { ok, delimiter, header, cols, rows, skipped, total }. `rows` go straight to the importTimers action;
+// `skipped` carries a reason per dropped line so the panel can say what it ignored instead of failing.
+export function parseRundown(text) {
+  const clean = String(text == null ? '' : text).replace(/^\ufeff/, '');
+  const lines = clean.split(/\r\n|\n|\r/).filter(l => l.trim() !== '');
+  const skipped = [];
+  if (!lines.length) return { ok: false, reason: 'empty', delimiter: ',', header: false, cols: null, rows: [], skipped, total: 0 };
+  const tabs = lines.slice(0, 5).join('\n').includes('\t');
+  const first = lines[0];
+  const delimiter = tabs ? '\t' : (first.split(';').length > first.split(',').length ? ';' : ',');
+  const grid = lines.map(l => splitRow(l, delimiter));
+  // The header row is the first row in the top few that names at least two of the four fields.
+  let headerAt = -1, cols = null;
+  for (let i = 0; i < Math.min(grid.length, 8); i++) {
+    const found = {};
+    grid[i].forEach((cell, j) => {
+      const w = plain(cell);
+      if (!w || w.length > 24) return;
+      for (const [field, words] of Object.entries(HEADER_WORDS)) if (found[field] === undefined && words.includes(w)) found[field] = j;
+    });
+    if (Object.keys(found).length >= 2) { headerAt = i; cols = found; break; }
+  }
+  const header = headerAt >= 0;
+  let labels = null;
+  if (header) { labels = {}; for (const [f, j] of Object.entries(cols)) labels[f] = (grid[headerAt][j] || '').trim(); }
+  if (!header) cols = { title: 0, speaker: 1, duration: 2, notes: 3 };
+  const rows = [];
+  for (let i = header ? headerAt + 1 : 0; i < grid.length; i++) {
+    const c = grid[i];
+    const cell = f => (cols[f] === undefined ? '' : (c[cols[f]] || '')).trim();
+    const title = cell('title'), speaker = cell('speaker'), notes = cell('notes'), rawLen = cell('duration');
+    if (!title && !rawLen && !speaker) {
+      // A row can hold text in a column nobody mapped (a day separator, a cue number): say so instead of losing it.
+      const spare = c.filter(x => x.trim()).join(' · ');
+      if (spare) skipped.push({ line: i + 1, reason: 'unmapped', text: spare.slice(0, 80) });
+      continue;
+    }
+    if (!rawLen && isSeparator(title || speaker)) { skipped.push({ line: i + 1, reason: 'separator', text: (title || speaker).slice(0, 80) }); continue; }
+    const duration = parseLength(rawLen);
+    if (duration == null) { skipped.push({ line: i + 1, reason: 'no-time', text: (title || speaker) + (rawLen ? ' · ' + rawLen : '') }); continue; }
+    if (!title) { skipped.push({ line: i + 1, reason: 'no-title', text: rawLen.slice(0, 40) }); continue; }
+    if (rows.length >= 200) { skipped.push({ line: i + 1, reason: 'over-limit', text: title.slice(0, 80) }); continue; }
+    rows.push({ title: title.slice(0, 120), speaker: speaker.slice(0, 120), notes: notes.slice(0, 500), duration });
+  }
+  return { ok: rows.length > 0, reason: rows.length ? null : 'no-rows', delimiter, header, labels, cols, rows, skipped, total: grid.length };
+}
+
 // CSV for talks: columns title,speaker,time (min:sec). Quotes follow RFC 4180. A header row is optional.
 const q = s => /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 const mmss = s => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60, p = n => String(n).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(x)}` : `${m}:${p(x)}`; };

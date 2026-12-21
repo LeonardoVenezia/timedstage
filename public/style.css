@@ -134,3 +134,13 @@ body.nolink #big{opacity:.3}
 body.nolink .out{filter:saturate(.6)}
 body.nolink button[data-a]{opacity:.45;pointer-events:none}
 body.nolink .status{opacity:.5}
+
+/* Import a rundown: the paste box, the preview of what will be added, and the ticked rows. */
+.imp{margin:12px 0}.imp summary{cursor:pointer;padding:8px 0}.imp summary .hint{display:inline;margin:0}
+.imp textarea{width:100%;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85em;min-height:90px}
+.impt{width:100%;border-collapse:collapse;margin:8px 0;font-size:.9em}
+.impt th,.impt td{text-align:left;padding:4px 6px;border-bottom:1px solid #23262d}
+.impt th{color:#8b93a1;font-weight:600}.impt td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.impt tr:has(input:not(:checked)) td{opacity:.45}
+.hint.bad{color:#ff8a95}
+@media (max-width:560px){.impt th:nth-child(3),.impt td:nth-child(3){display:none}}

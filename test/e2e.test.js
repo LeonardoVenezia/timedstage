@@ -255,3 +255,32 @@ test('a screen left open when the room is lost ends up saying the room is gone',
     out.close();
   } finally { br.kill(); srv.kill(); }
 });
+
+test('a rundown pasted from a spreadsheet becomes the talk list', { skip, timeout: 60000 }, async () => {
+  const sp = 4800 + Math.floor(Math.random() * 90), cp = sp + 400;
+  const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT: sp, DATA_FILE: `/tmp/e2e-imp-${sp}.json` } });
+  await once(srv.stdout, 'data');
+  const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-imp-${cp}`, 'about:blank'], { stdio: 'ignore' });
+  try {
+    for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${cp}/json/version`); break; } catch { await sleep(200); } }
+    const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: '{}' })).json();
+    const ctl = await page(cp, `http://localhost:${sp}/r/${id}/control?key=${key}`);
+    await sleep(1500);
+    const sheet = ['Hora\tDuración\tCharla\tOrador', '09:30\t10 min\tApertura\tAna Gómez', 'Day 2\t\t\t', '10:00\t45 min\tPanel\tVarios'].join('\n');
+    await ctl.ev(`document.querySelector('details[data-k=imp]').open = true;
+      const t = document.querySelector('#impText'); t.value = ${JSON.stringify(sheet)}; t.dispatchEvent(new Event('input'));
+      document.querySelector('[data-a=impread]').click();`);
+    await sleep(700);
+    assert.equal(await ctl.ev(`document.querySelectorAll('.impt tbody tr').length`), 2, 'the preview lists the two talks it read');
+    assert.match(await ctl.ev(`document.querySelector('#impPrev .hint').textContent`), /Charla/, 'and says which column it read as the title');
+    assert.match(await ctl.ev(`document.querySelector('[data-a=impadd]').textContent`), /2 talks/, 'and how many it will add');
+    await ctl.ev(`document.querySelector('[data-a=impadd]').click()`);
+    await sleep(900);
+    assert.equal(await ctl.ev(`[...document.querySelectorAll('.trow:not(.hrow) input[data-f=title]')].map(i => i.value).join('|')`),
+      'Opening|Keynote|Apertura|Panel', 'the talks land at the end of the rundown');
+    assert.equal(await ctl.ev(`[...document.querySelectorAll('.trow:not(.hrow) input[data-f=duration]')].map(i => i.value).join('|')`),
+      '5:00|20:00|10:00|45:00', 'with the times the sheet gave');
+    ctl.close();
+  } finally { br.kill(); srv.kill(); }
+});
+
