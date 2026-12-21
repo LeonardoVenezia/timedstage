@@ -221,6 +221,7 @@ export function apply(room, a, now = Date.now()) {
       if (a.theme !== undefined) { if (!['dark', 'light', 'green'].includes(a.theme)) throw new Error('bad theme'); s.theme = a.theme; }
       if (a.size !== undefined) { const n = Math.round(+a.size); if (!(n >= 10 && n <= 40)) throw new Error('bad size'); s.size = n; }
       if (a.title !== undefined) s.title = !!a.title;
+      if (a.next !== undefined) s.next = !!a.next; // "next up" under the clock on the stage screen
       if (a.font !== undefined) { if (!['sans', 'mono', 'serif'].includes(a.font)) throw new Error('bad font'); s.font = a.font; }
       break;
     }

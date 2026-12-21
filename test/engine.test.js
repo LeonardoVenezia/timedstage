@@ -531,3 +531,12 @@ test('the rundown copies out as a sheet with its clock times, its days and its s
   assert.equal(toCsv(plain.timers).split('\r\n')[0], 'title,speaker,time,notes');
   assert.deepEqual(parseRundown(toCsv(plain.timers)).rows.map(x => [x.title, x.duration]), [['A', 600]], 'export and import still round trip');
 });
+
+test('the stage screen can show what comes next, and the room decides', () => {
+  const r = newRoom('Congreso');
+  assert.equal(publicRoom(r).style.next, undefined, 'on unless someone turns it off');
+  apply(r, { type: 'setStyle', next: false });
+  assert.equal(publicRoom(r).style.next, false);
+  apply(r, { type: 'setStyle', next: true });
+  assert.equal(publicRoom(r).style.next, true);
+});

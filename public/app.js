@@ -11,6 +11,7 @@ const bindLang = () => { const s = app.querySelector('.lang'); if (s) s.onchange
 // Output view options: ?theme=dark|light|green  &title=0 (hide title)  &size=10..100 (vw)
 const opt = () => { const st = room?.style || {}, th = qs.get('theme') || st.theme;
   return { theme: ['light', 'green'].includes(th) ? th : 'dark', title: qs.has('title') ? qs.get('title') !== '0' : st.title !== false,
+    next: qs.has('next') ? qs.get('next') !== '0' : st.next !== false,
     size: Math.min(100, Math.max(10, +qs.get('size') || st.size || 22)), font: st.font || 'sans' }; };
 let room = null, offset = 0, pending = false;
 // What the feed from the server is doing right now: live, retrying (the browser is reconnecting), lost (it has
@@ -287,7 +288,7 @@ function render() {
     const bl = room.blackout;
     app.innerHTML = bl?.on
       ? `<div class="out blackout">${bl.show === 'clock' ? '<div id="big" class="big bclock"></div>' : ''}</div>` // a blackout means blank: the operator screen carries the link news
-      : `<div class="out ${opt().theme} f-${opt().font}">${room.rehearsal?.on ? `<div class="rehbadge">${t('rehBadge')}</div>` : ''}<div id="big" class="big" style="font-size:${opt().size}vw"></div>${opt().title ? '<div id="ttl" class="ttl"></div>' : ''}<div id="linkbig" class="linkbig"></div>${msgHtml()}</div>`;
+      : `<div class="out ${opt().theme} f-${opt().font}">${room.rehearsal?.on ? `<div class="rehbadge">${t('rehBadge')}</div>` : ''}<div id="big" class="big" style="font-size:${opt().size}vw"></div>${opt().title ? '<div id="ttl" class="ttl"></div>' : ''}${opt().next ? '<div id="next" class="next"></div>' : ''}<div id="linkbig" class="linkbig"></div>${msgHtml()}</div>`;
   } else if (view === 'operator') {
     if (!key) { app.innerHTML = `<main><h1>${t('notCtl')}</h1><p>${t('notCtlD')}</p></main>`; return; }
     const cur = room.run.timerId;
@@ -342,7 +343,7 @@ function render() {
         <div class="look"><label>${t('theme')}<select id="lk-theme">${[['dark', 'tDark'], ['light', 'tLight'], ['green', 'tGreen']].map(([v, k]) => `<option value="${v}" ${(room.style?.theme || 'dark') === v ? 'selected' : ''}>${t(k)}</option>`).join('')}</select></label>
         <label>${t('font')}<select id="lk-font">${[['sans', 'fSans'], ['mono', 'fMono'], ['serif', 'fSerif']].map(([v, k]) => `<option value="${v}" ${(room.style?.font || 'sans') === v ? 'selected' : ''}>${t(k)}</option>`).join('')}</select></label>
         <label>${t('digits')}: <span id="lk-sv">${room.style?.size || 22}</span><input type="range" id="lk-size" min="10" max="40" value="${room.style?.size || 22}"></label>
-        <label class="chk"><input type="checkbox" id="lk-title" ${room.style?.title === false ? '' : 'checked'}> ${t('showTitle')}</label></div>
+        <label class="chk"><input type="checkbox" id="lk-title" ${room.style?.title === false ? '' : 'checked'}> ${t('showTitle')}</label><label class="chk"><input type="checkbox" id="lk-next" ${room.style?.next === false ? '' : 'checked'}> ${t('stageNext')}</label></div>
         <p class="hint">${t('lookHint')}</p></details>
       <details class="card" data-k="pw"><summary><b>${t('pwT')}</b> <span class="hint">${(room.locked || []).length ? t('pwOn') : t('pwOff')}</span></summary>
         <p class="hint">${t('pwHelp')}</p>
@@ -570,6 +571,15 @@ function tick() {
   big.textContent = pre ? pre.text : timerText(d); big.className = 'big ' + (parts[2] === 'output' ? '' : 'sm ') + (pre ? 'pre' : (d.phase || ''));
   if (parts[2] === 'output') { const o = opt(); document.body.classList.remove('dark', 'light', 'green'); document.body.classList.add(o.theme); big.style.fontSize = (d.phase === 'clock' || big.textContent.length > 5 ? o.size * 0.62 : o.size) + 'vw'; }
   const ttl = $('#ttl'); if (ttl) ttl.textContent = pre ? pre.label : d.timer ? `${d.timer.title}${d.timer.speaker ? ' · ' + d.timer.speaker : ''}` : '';
+  const nx = $('#next');
+  if (nx) {
+    // the talk after the one running, with the clock time the plan gives it, so the room knows what follows
+    const talks = room.timers.filter(x => !x.heading);
+    const i = talks.findIndex(x => x.id === (pre ? null : d.timer?.id));
+    const after = i >= 0 ? talks[i + 1] : talks[0];
+    const row = after ? plan(room).rows.find(r => r.id === after.id) : null;
+    nx.textContent = after ? `${t('nextUp')}: ${after.title}${row && row.start ? ' · ' + row.start : ''}` : '';
+  }
   const info = runInfo(room, now());
   const tod = $('#tod'); if (tod) tod.textContent = new Date(now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const ou = $('#ou');
@@ -608,6 +618,7 @@ function bindControls() {
   $('#lk-font').onchange = e => act({ type: 'setStyle', font: e.target.value });
   $('#lk-size').oninput = e => { $('#lk-sv').textContent = e.target.value; }; $('#lk-size').onchange = e => act({ type: 'setStyle', size: +e.target.value });
   $('#lk-title').onchange = e => act({ type: 'setStyle', title: e.target.checked });
+  $('#lk-next').onchange = e => act({ type: 'setStyle', next: e.target.checked });
   app.querySelectorAll('[data-pw]').forEach(b => b.onclick = async () => { const row = b.closest('[data-v]'), v = row?.dataset.v, k = b.dataset.pw;
     let action; if (k === 'rotate') { if (!confirm(t('rotateRoleAsk'))) return; action = { type: 'rotateRoleKey', role: b.dataset.role }; } else if (k === 'reset') { if (!confirm(t('pwResetAsk'))) return; action = { type: 'resetViewers' }; }
     else if (k === 'del') action = { type: 'setViewPassword', view: v, password: '' };

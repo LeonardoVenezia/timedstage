@@ -90,6 +90,7 @@ body{overflow-x:hidden}
 .lang{margin-left:auto;background:#1d212b;color:#cfd5df;border:1px solid #3a4050;border-radius:8px;padding:4px 8px}
 .top{display:flex;align-items:center;gap:10px}
 .startrow{margin:6px 0 10px;gap:12px;align-items:center}.startrow input[type=time]{margin-left:6px}
+.next{color:#8b93a1;font-size:2vw;margin-top:1vh;letter-spacing:.02em;text-align:center}
 .rehbadge{position:absolute;top:3vh;left:50%;transform:translateX(-50%);background:#c8951a;color:#1a1206;font-weight:800;letter-spacing:.12em;font-size:2.2vw;padding:.5em 1.2em;border-radius:.4em;z-index:5}
 .out{position:relative}
 .rehmark{color:#c8951a}
