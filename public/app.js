@@ -124,6 +124,8 @@ const agendaHtml = pl => {
   }).join('');
   return `<ol class="agenda">${items}</ol>`;
 };
+// What an undo would put back, said in words a person running a show understands.
+const UNDO_LABEL = { del: 'undoDel', delSec: 'undoDelSec', move: 'undoMove', edit: 'undoEdit', secStart: 'undoSecStart' };
 const SCREEN_NAMES = { control: 'control', operator: 'operator', output: 'stage', agenda: 'agenda', ask: 'questions', moderate: 'moderator' };
 const SCREEN_LABEL = { stage: 'sStage', agenda: 'sAgenda', questions: 'sQuestions', operator: 'sOperator', control: 'sControl', moderator: 'sModerator' };
 const sinceText = ms => { const d = Math.max(0, Math.round((now() - ms) / 60000)); return d < 1 ? t('connJustNow') : `${d} ${t('connMin')}`; };
@@ -343,6 +345,7 @@ function render() {
         ${progHtml()}${screensHtml()}<div id="boEnd" class="boend"></div>
       </section>
 
+      ${room.undo ? `<div class="undobar"><span>${t('undoT')}: ${t(UNDO_LABEL[room.undo.label] || 'undoEdit')}${room.undo.title ? ` <b>${esc(room.undo.title)}</b>` : ''}</span><button data-a="undo">${t('undoBtn')}</button></div>` : ''}
       <section><h2>${t('schedule')}</h2>
         <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><label class="chk">${t('eventDate')} <input type="date" id="startDate" value="${room.startDate || ''}"></label><span class="hint">${pl.end ? `${t('total')}: ${durText(pl.total)} · ${t('endsAt')} ${pl.end}${pl.days > 1 ? ' (' + shortDay(pl.endDate) + ')' : ''}` : t('startsHelp')}</span></div>
         <div class="row chimerow"><span>${t('chimesT')}</span>${[[300, 'chime5'], [60, 'chime1'], [0, 'chimeEnd']].map(([at, k]) => `<label class="chk"><input type="checkbox" data-chime="${at}" ${(room.chimes || []).some(c => c.on && c.at === at) ? 'checked' : ''}> ${t(k)}</label>`).join('')}<span class="hint">${t('chimesHelp')}</span></div>
@@ -617,6 +620,7 @@ function bindControls() {
     else if (a === 'show') { if (room.blackout?.on && !confirm(t('msgEndsBlackout'))) return; act({ type: 'message', text: $('#mt').value, color: $('#mc').value, flash: $('#mf').checked, visible: true }); }
     else if (a === 'hide') act({ type: 'hideMessage' });
     else if (a === 'blackout') act({ type: 'blackout' });
+    else if (a === 'undo') act({ type: 'undo' });
   });
   app.querySelectorAll('textarea[data-f=notes]').forEach(i => { i.oninput = () => growNotes(i); });
   app.querySelectorAll('[data-f]').forEach(i => i.onchange = () => {

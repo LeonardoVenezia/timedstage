@@ -64,6 +64,17 @@ export function fmt(ms, h = true) {
   return (neg ? '-' : '') + (hh > 0 || h === 'always' ? `${p(hh)}:` : '') + `${p(mm)}:${p(ss)}`;
 }
 
+// Undo: the rundown is the thing a person builds in a hurry and cannot afford to lose, so every edit that can
+// throw work away keeps a copy of the rundown as it was. It lives in the room, so it survives a page reload and
+// the panel can offer it long after the click.
+const UNDO_MAX = 20;
+const snap = (room, label, title = '') => {
+  room.undo ||= [];
+  room.undo.push({ at: Date.now(), label, title: String(title || '').slice(0, 120), timers: JSON.parse(JSON.stringify(room.timers)) });
+  if (room.undo.length > UNDO_MAX) room.undo.shift();
+};
+const undoLast = room => (room.undo && room.undo.length ? room.undo[room.undo.length - 1] : null);
+
 // Apply a controller action; returns void, mutates room.
 export function apply(room, a, now = Date.now()) {
   const run = room.run;
@@ -73,17 +84,23 @@ export function apply(room, a, now = Date.now()) {
     case 'addTimer': room.timers.push(newTimer(a.timer || {})); break;
     case 'updateTimer': {
       const t = room.timers.find(x => x.id === a.id); if (!t) throw new Error('no such timer');
+      snap(room, 'edit', t.title);
       for (const k of ['title', 'speaker', 'mode', 'notes', 'duration', 'wrapYellow', 'wrapRed', 'linked'])
         if (a[k] !== undefined) t[k] = k === 'linked' ? (a[k] === true || a[k] === 'true') : k === 'notes' ? String(a[k]).slice(0, 500) : (k === 'title' || k === 'speaker' || k === 'mode') ? String(a[k]).slice(0, 120) : Math.max(0, Math.round(+a[k]));
       break;
     }
-    case 'deleteTimer':
+    case 'deleteTimer': {
+      const gone = room.timers.find(t => t.id === a.id);
+      if (!gone) break;
+      snap(room, gone.heading ? 'delSec' : 'del', gone.title);
       room.timers = room.timers.filter(t => t.id !== a.id);
       if (run.timerId === a.id) Object.assign(run, { timerId: null, running: false, startedAt: 0, elapsedBase: 0 });
       break;
+    }
     case 'move': {
       const i = room.timers.findIndex(t => t.id === a.id), j = i + (a.dir < 0 ? -1 : 1);
       if (i < 0 || j < 0 || j >= room.timers.length) break;
+      snap(room, 'move', room.timers[i].title);
       [room.timers[i], room.timers[j]] = [room.timers[j], room.timers[i]]; break;
     }
     case 'start': { // start (or resume) a timer
@@ -177,10 +194,19 @@ export function apply(room, a, now = Date.now()) {
     case 'setSectionStart': { // a section's own start: 'HH:MM' plus an optional 'YYYY-MM-DD'; empty time clears it
       const t = room.timers.find(x => x.id === a.id);
       if (!t || !t.heading) throw new Error('no such section');
+      snap(room, 'secStart', t.title);
       if (!a.time) { delete t.startAt; delete t.date; break; }
       if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(a.time)) throw new Error('bad time');
       if (a.date && !/^\d{4}-\d{2}-\d{2}$/.test(a.date)) throw new Error('bad date');
       t.startAt = a.time.padStart(5, '0'); t.date = a.date || null; break;
+    }
+    case 'undo': { // put the rundown back the way it was before the last destructive edit
+      const u = undoLast(room); if (!u) throw new Error('nothing to undo');
+      room.undo.pop();
+      room.timers = u.timers;
+      if (run.timerId && !room.timers.some(t => t.id === run.timerId)) Object.assign(run, { timerId: null, running: false, startedAt: 0, elapsedBase: 0 });
+      room.undoNote = { at: now, label: u.label, title: u.title };
+      break;
     }
     case 'setChimes': { // sounds the stage plays by itself: [{ at: seconds before the end, on }]
       if (!Array.isArray(a.chimes)) throw new Error('bad chimes');
@@ -273,7 +299,7 @@ export function runInfo(room, now = Date.now()) {
   };
 }
 
-export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, chimes: r.chimes || [], id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
+export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, chimes: r.chimes || [], undo: undoLast(r) ? { label: undoLast(r).label, title: undoLast(r).title } : null, undoNote: r.undoNote || null, id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
 
 // Linked timers: when a running countdown reaches zero and it is `linked`,
 // start the next timer at the exact moment the previous one ended (no drift).

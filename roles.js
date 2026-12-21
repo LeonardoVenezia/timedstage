@@ -10,7 +10,7 @@ export const ROLE_HOME = { control: 'control', operator: 'full', moderator: 'mod
 export const ACTIONS = [
   'start', 'pause', 'reset', 'next', 'prev', 'adjust', 'fixDelay',
   'message', 'hideMessage', 'blackout',
-  'addTimer', 'updateTimer', 'deleteTimer', 'move', 'addHeading', 'importTimers',
+  'addTimer', 'updateTimer', 'deleteTimer', 'move', 'addHeading', 'importTimers', 'undo',
   'rename', 'setStart', 'setSectionStart', 'schedule', 'setStyle',
   'questionStatus', 'setChimes',
   'setViewPassword', 'resetViewers', 'rotateReadKey', 'rotateRoleKey',

@@ -350,3 +350,46 @@ test('chimes: the stage plays them by itself, and they are off until someone tur
   // the operator key may run the show but not set them
   assert.equal(can('control', 'setChimes'), true); assert.equal(can('operator', 'setChimes'), false);
 });
+
+test('undo puts the rundown back after the edits that throw work away', () => {
+  const r = newRoom('Undo'); r.startAt = '09:00';
+  const a = newTimer({ title: 'Apertura', duration: 600 }), b = newTimer({ title: 'Charla', duration: 900 }), c = newTimer({ title: 'Cierre', duration: 300 });
+  r.timers = [a, b, c];
+  // deleting a talk
+  apply(r, { type: 'deleteTimer', id: b.id });
+  assert.equal(r.timers.length, 2);
+  assert.deepEqual(publicRoom(r).undo, { label: 'del', title: 'Charla' }, 'the panel is told what it can put back');
+  apply(r, { type: 'undo' });
+  assert.deepEqual(r.timers.map(t => t.title), ['Apertura', 'Charla', 'Cierre'], 'back in its own place, not appended');
+  assert.equal(r.timers[1].id, b.id, 'with the same id, so links to it still work');
+  assert.equal(publicRoom(r).undo, null, 'and there is nothing left to undo');
+  // moving a talk, and changing its duration
+  apply(r, { type: 'move', id: c.id, dir: -1 });
+  assert.deepEqual(r.timers.map(t => t.title), ['Apertura', 'Cierre', 'Charla']);
+  apply(r, { type: 'undo' });
+  assert.deepEqual(r.timers.map(t => t.title), ['Apertura', 'Charla', 'Cierre'], 'the order comes back');
+  apply(r, { type: 'updateTimer', id: b.id, duration: 1200 });
+  assert.equal(r.timers[1].duration, 1200);
+  apply(r, { type: 'undo' });
+  assert.equal(r.timers[1].duration, 900, 'and so does the duration');
+  // a section that had a pinned start, cleared by mistake
+  const s = newTimer({ title: 'Almuerzo', heading: true, startAt: '13:00' });
+  r.timers.push(s);
+  apply(r, { type: 'setSectionStart', id: s.id, time: '' });
+  assert.equal(r.timers.find(t => t.id === s.id).startAt, undefined);
+  apply(r, { type: 'undo' });
+  assert.equal(r.timers.find(t => t.id === s.id).startAt, '13:00', 'the pinned start comes back');
+  // undo is a stack: two deletes, two undos, newest first
+  apply(r, { type: 'deleteTimer', id: a.id }); apply(r, { type: 'deleteTimer', id: c.id });
+  assert.equal(r.timers.length, 2);
+  apply(r, { type: 'undo' }); assert.deepEqual(r.timers.map(t => t.title), ['Charla', 'Cierre', 'Almuerzo'], 'the last delete came back first, and the one before it is still gone');
+  apply(r, { type: 'undo' }); assert.deepEqual(r.timers.map(t => t.title), ['Apertura', 'Charla', 'Cierre', 'Almuerzo'], 'one step further back brings the other one too');
+  // and it stops cleanly
+  for (let i = 0; i < 20; i++) apply(r, { type: 'deleteTimer', id: r.timers[0]?.id || 'x' });
+  assert.ok(r.undo.length <= 20, 'the stack is capped');
+  // nothing to undo is an error, not a silent no-op
+  while (r.undo.length) apply(r, { type: 'undo' });
+  assert.throws(() => apply(r, { type: 'undo' }), /nothing to undo/);
+  // the operator key runs the show but does not edit the rundown
+  assert.equal(can('control', 'undo'), true); assert.equal(can('operator', 'undo'), false);
+});
