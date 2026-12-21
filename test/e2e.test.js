@@ -337,43 +337,50 @@ test('every output link can be opened on a phone with a QR code', { skip, timeou
   } finally { br.kill(); srv.kill(); }
 });
 
-// Main asked for this one measured, not asserted: two browsers on the same machine must be two screens, and a
-// name must stay with the screen it was given to. It fails if the two share an identity.
-test('two browsers on the same host are two screens, and a name stays with its own screen', { skip, timeout: 90000 }, async () => {
-  const sp = 5300 + Math.floor(Math.random() * 90), cp = sp + 400, cp2 = sp + 500;
+// Main asked for this one measured, not asserted, and in the shape that actually breaks: two tabs of the SAME
+// browser, same profile, same storage. That is where a device id kept in localStorage is shared and two screens
+// become one. The test first proves the two tabs really do share storage, then that they are still two screens,
+// and that a name stays with the screen it was given to.
+test('two tabs of the same browser are two screens, and a name stays with its own screen', { skip, timeout: 90000 }, async () => {
+  const sp = 5300 + Math.floor(Math.random() * 90), cp = sp + 400;
   const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT: sp, DATA_FILE: `/tmp/e2e-ident-${sp}.json` } });
   await once(srv.stdout, 'data');
-  const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-ident-a-${cp}`, 'about:blank'], { stdio: 'ignore' });
-  // a second browser with its own profile: the same machine, a different screen, as far as the site can tell
-  const br2 = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp2}`, `--user-data-dir=/tmp/e2e-ident-b-${cp2}`, 'about:blank'], { stdio: 'ignore' });
+  const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-ident-${cp}`, 'about:blank'], { stdio: 'ignore' });
   try {
-    for (const port of [cp, cp2]) for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${port}/json/version`); break; } catch { await sleep(200); } }
+    for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${cp}/json/version`); break; } catch { await sleep(200); } }
     const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: '{}' })).json();
+    // one browser, two tabs: /json/new opens a tab in the same profile and the same browser context
     const a = await page(cp, `http://localhost:${sp}/r/${id}/output`);
-    const c = await page(cp2, `http://localhost:${sp}/r/${id}/output`);
+    const c = await page(cp, `http://localhost:${sp}/r/${id}/output`);
     const ctl = await page(cp, `http://localhost:${sp}/r/${id}/control?key=${key}`);
     await sleep(3000);
+
+    // the premise of the test: the two screens share one profile, so localStorage written in one is read by the other
+    await a.ev(`localStorage.setItem('td.shared', 'yes')`);
+    assert.equal(await c.ev(`localStorage.getItem('td.shared')`), 'yes', 'the two tabs share storage, so a device id kept there would be shared too');
+    assert.equal(await c.ev(`JSON.stringify(Object.keys(localStorage))`), await a.ev(`JSON.stringify(Object.keys(localStorage))`), 'same storage keys on both tabs');
+
     assert.equal(await a.ev(`document.body.dataset.link`), 'live', 'the first screen is connected');
     assert.equal(await c.ev(`document.body.dataset.link`), 'live', 'the second screen is connected');
     const conns = () => ctl.ev(`[...document.querySelectorAll('.conn')].map(r => ({ name: r.querySelector('.cname b')?.textContent || '', did: r.querySelector('[data-cname]')?.dataset.cname || '', id: r.querySelector('[data-cclose]')?.dataset.cclose || '' }))`);
     let list = await conns();
     assert.equal(list.length, 2, `two screens open, got ${JSON.stringify(list)}`);
-    assert.notEqual(list[0].did, list[1].did, 'each browser has its own device id: sharing one would make them the same screen');
+    assert.notEqual(list[0].did, list[1].did, 'each tab has its own device id: sharing one would make them the same screen');
     assert.notEqual(list[0].id, list[1].id, 'and its own connection');
 
-    // name one: the other must stay unnamed, or the two browsers are the same identity
+    // name one: the other must stay unnamed, or the two tabs are the same identity
     await ctl.ev(`window.prompt = () => 'Stage left'; document.querySelectorAll('[data-cname]')[0].click()`);
     await sleep(1500);
     list = await conns();
     assert.equal(list.filter(x => x.name === 'Stage left').length, 1, `the name went to one screen only, got ${JSON.stringify(list)}`);
     assert.ok(list.some(x => x.name !== 'Stage left' && /stage/i.test(x.name)), `the other screen kept its own name, got ${JSON.stringify(list)}`);
 
-    // the named screen reloads: same screen, same name, and still two screens
+    // the named tab reloads: same screen, same name, and still two screens
     await a.ev(`location.reload()`);
     await sleep(4000);
     list = await conns();
     assert.equal(list.length, 2, `still two screens after the reload, got ${JSON.stringify(list)}`);
     assert.equal(list.filter(x => x.name === 'Stage left').length, 1, 'the name survived the reload, on the same screen');
     a.close(); c.close(); ctl.close();
-  } finally { br.kill(); br2.kill(); srv.kill(); }
+  } finally { br.kill(); srv.kill(); }
 });
