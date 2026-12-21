@@ -512,6 +512,26 @@ export function parseRundown(text) {
 const q = s => /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 const mmss = s => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60, p = n => String(n).padStart(2, '0'); return h ? `${h}:${p(m)}:${p(x)}` : `${m}:${p(x)}`; };
 export const toCsv = timers => ['title,speaker,time,notes', ...timers.map(t => [q(t.title), q(t.speaker), mmss(t.duration), q(t.notes || '')].join(','))].join('\r\n') + '\r\n';
+
+// The same rundown as a sheet a person can paste straight into Google Sheets (tab-separated, so a title with a
+// comma stays in one cell), with the planned clock times, the day and the sections. Nothing here talks to Google:
+// the file goes to the user's own Drive with their own hands, which is the only way this app could do it without
+// asking anyone for a Google account.
+export const toSheet = (room, sep = '\t') => {
+  const pl = plan(room);
+  const day = room.startDate ? null : false; // the day column is filled when the event has a date of its own
+  const cell = v => String(v == null ? '' : v).replace(/\t/g, ' ').replace(/\r?\n/g, ' ');
+  const line = cells => cells.map(cell).join(sep);
+  const head = ['Día', 'Empieza', 'Termina', 'Duración', 'Charla', 'Orador', 'Notas'];
+  const rows = [line(head)];
+  for (const t of room.timers) {
+    const r = pl.rows.find(x => x.id === t.id) || {};
+    const d = day === null ? (r.date || '') : '';
+    if (t.heading) { rows.push(line([d, r.start || '', '', '', t.title, '', ''])); continue; }
+    rows.push(line([d, r.start || '', r.end || '', mmss(t.duration), t.title, t.speaker, t.notes || '']));
+  }
+  return rows.join('\r\n') + '\r\n';
+};
 export function parseCsv(text) {
   const rows = []; let row = [], cur = '', inq = false, any = false;
   const end = () => { row.push(cur); if (row.some(c => c.trim())) rows.push(row); row = []; cur = ''; any = false; };

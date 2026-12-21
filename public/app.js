@@ -1,4 +1,4 @@
-import { display, fmt, parseDuration, plan, toCsv, parseRundown, runInfo } from '/engine.js';
+import { display, fmt, parseDuration, plan, toCsv, toSheet, parseRundown, runInfo } from '/engine.js';
 import { LANGS, lang, initLang, setLang, t } from '/i18n.js';
 import { ROLES, KEY_FIELD } from '/roles.js';
 const $ = s => document.querySelector(s), app = $('#app');
@@ -400,7 +400,7 @@ function render() {
             <div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div>
             <button data-a="del" class="danger">${t('del')}</button></div></details>
         </div>`).join('')}</div>
-        <div class="row"><button data-a="add">${t('addTalk')}</button><button data-a="addh">${t('addSection')}</button><button data-a="csvout" class="link">${t('csvExport')}</button></div>
+        <div class="row"><button data-a="add">${t('addTalk')}</button><button data-a="addh">${t('addSection')}</button><button data-a="csvout" class="link">${t('csvExport')}</button><button data-a="sheetout" class="link">${t('sheetExport')}</button></div>
         <details class="imp" data-k="imp"><summary><b>${t('impT')}</b> <span class="hint">${t('impSum')}</span></summary>
           <div class="row"><input id="impLink" class="imlink" placeholder="${t('impLinkPh')}" aria-label="${t('impLink')}"><button data-a="imppull">${t('impPull')}</button></div>
           <p class="hint">${t('impLinkHelp')}</p>
@@ -686,6 +686,12 @@ function bindControls() {
     else if (a === 'down') act({ type: 'move', id, dir: 1 });
     else if (a === 'del') { if (confirm(t('delAsk'))) act({ type: 'deleteTimer', id }); }
     else if (a === 'add') act({ type: 'addTimer', timer: { title: t('newTalk'), duration: 600 } });
+    else if (a === 'sheetout') {
+      const text = toSheet(room);
+      const done = () => alert(t('sheetCopied'));
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, () => alert(t('sheetCopyBad')));
+      else alert(t('sheetCopyBad'));
+    }
     else if (a === 'csvout') { const u = URL.createObjectURL(new Blob(['\ufeff' + toCsv(room.timers)], { type: 'text/csv' })); const l = document.createElement('a'); l.href = u; l.download = (room.name || 'event').replace(/[^\w-]+/g, '_') + '.csv'; l.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
     else if (a === 'impfile') $('#csvfile').click();
     else if (a === 'impread') { imp.prev = parseRundown(imp.text); imp.ticks = (imp.prev.rows || []).map(() => true); render(); }

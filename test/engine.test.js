@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newRoom, newTimer, apply, display, fmt, runInfo, plan, publicRoom, sheetId, sheetCsvUrl, fetchSheet } from '../engine.js';
+import { newRoom, newTimer, apply, display, fmt, runInfo, plan, publicRoom, sheetId, sheetCsvUrl, fetchSheet, toSheet, toCsv, parseRundown } from '../engine.js';
 import { can } from '../roles.js';
 
 const mk = () => { const r = newRoom('t'); apply(r, { type: 'addTimer', timer: { title: 'A', duration: 100 } }, 0); apply(r, { type: 'addTimer', timer: { title: 'B', duration: 50 } }, 0); return r; };
@@ -86,7 +86,7 @@ test('plan: clock times from the event start', () => {
   apply(r, { type: 'setStart', time: '' }); assert.equal(r.startAt, null);
 });
 
-import { toCsv, parseCsv, parseRundown, parseLength } from '../engine.js';
+import { parseCsv, parseLength } from '../engine.js';
 test('csv: round trip with quotes, commas and header; bad time rejected', () => {
   const ts = [newTimer({ title: 'Say "hi", all', speaker: 'Ana, B', duration: 330, notes: 'wait for the video, then\ncall Ana' }), newTimer({ title: 'Long', duration: 3725 })];
   const back = parseCsv(toCsv(ts));
@@ -506,4 +506,28 @@ test('rehearsal: the clock runs, nothing counts against the plan, and the rundow
   assert.ok(runInfo(r, at + 700000).overMs != null, 'and once the real show starts, over/under is back');
   assert.throws(() => apply(r, { type: 'setRehearsal' }), /bad rehearsal/);
   assert.equal(can('control', 'setRehearsal'), true); assert.equal(can('operator', 'setRehearsal'), false);
+});
+
+test('the rundown copies out as a sheet with its clock times, its days and its sections', () => {
+  const r = newRoom('Congreso'); r.startAt = '09:00'; r.startDate = '2026-12-22';
+  r.timers = [
+    newTimer({ title: 'Apertura', speaker: 'Ana', duration: 1800, notes: 'Mic 1' }),
+    newTimer({ title: 'Almuerzo', heading: true, startAt: '13:00' }),
+    newTimer({ title: 'Mesa, redonda', speaker: 'Luis', duration: 2700, notes: 'Con\t tabulador' }),
+    newTimer({ title: 'Dia 2', heading: true, startAt: '09:00', date: '2026-12-23' }),
+    newTimer({ title: 'Taller', duration: 600 }),
+  ];
+  const rows = toSheet(r).split('\r\n').filter(Boolean).map(l => l.split('\t'));
+  assert.deepEqual(rows[0], ['Día', 'Empieza', 'Termina', 'Duración', 'Charla', 'Orador', 'Notas'], 'the columns a person reads');
+  assert.deepEqual(rows[1], ['2026-12-22', '09:00', '09:30', '30:00', 'Apertura', 'Ana', 'Mic 1']);
+  assert.deepEqual(rows[2], ['2026-12-22', '13:00', '', '', 'Almuerzo', '', ''], 'a section keeps its own start and no duration');
+  assert.deepEqual(rows[3], ['2026-12-22', '13:00', '13:45', '45:00', 'Mesa, redonda', 'Luis', 'Con  tabulador'], 'a comma stays in its cell, and a tab cannot break the columns');
+  assert.equal(rows[4][0], '2026-12-23', 'day two carries its date');
+  assert.equal(rows[5][4], 'Taller');
+  // without a date of its own the day column stays empty, so a one-day event is not noise
+  const plain = newRoom('Simple'); plain.startAt = '10:00'; plain.timers = [newTimer({ title: 'A', duration: 600 })];
+  assert.deepEqual(toSheet(plain).split('\r\n')[1].split('\t'), ['', '10:00', '10:10', '10:00', 'A', '', '']);
+  // and the CSV the importer already knows is untouched by any of this
+  assert.equal(toCsv(plain.timers).split('\r\n')[0], 'title,speaker,time,notes');
+  assert.deepEqual(parseRundown(toCsv(plain.timers)).rows.map(x => [x.title, x.duration]), [['A', 600]], 'export and import still round trip');
 });
