@@ -46,7 +46,22 @@ function drawLink() {
 }
 const act = action => fetch(`/api/rooms/${parts[1]}/action`, { method: 'POST', body: JSON.stringify({ key, action }) });
 // Panel text for the key of each role (roles.js decides which roles there are).
+// A random id this tab keeps: the panel names the screen, not the connection, so the name survives a reconnect
+// and two screens open on the same laptop stay two screens.
+const did = (() => {
+  try {
+    const k = 'td.did'; let v = sessionStorage.getItem(k);
+    if (!v) { v = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); sessionStorage.setItem(k, v); }
+    return v;
+  } catch { return ''; }
+})();
 const KEY_TEXT = { operator: ['opKey', 'opKeyD'], moderator: ['modKey', 'modKeyD'], read: ['readKey', 'readKeyD'] };
+// A screen closed from the control panel: it stops and says why, instead of reconnecting all night.
+let kicked = false;
+const closedView = () => {
+  kicked = true;
+  app.innerHTML = `<main class="auth"><h1>${t('kickedT')}</h1><p class="hint">${t('kickedD')}</p><p><a class="btn" href="${esc(location.pathname)}">${t('kickedOpen')}</a></p></main>`;
+};
 // A QR code for an output link, so the stage screen can be opened by pointing a phone at the panel.
 // The encoder (qrcode-generator, MIT) is 56 KB and almost nobody needs it, so it is fetched on the first QR.
 const loadQr = () => window.qrcode ? Promise.resolve() : new Promise((res, rej) => {
@@ -90,8 +105,19 @@ const progHtml = () => `<div class="prog"><div id="pg" class="bar" style="width:
 // Who is actually watching: the server counts the live connections, so this says "the stage screen is open",
 // not "somebody has the link". Only the control panel and the operator screen get this.
 const SCREEN_NAMES = { control: 'control', operator: 'operator', output: 'stage', agenda: 'agenda', ask: 'questions', moderate: 'moderator' };
+const SCREEN_LABEL = { stage: 'sStage', agenda: 'sAgenda', questions: 'sQuestions', operator: 'sOperator', control: 'sControl', moderator: 'sModerator' };
+const sinceText = ms => { const d = Math.max(0, Math.round((now() - ms) / 60000)); return d < 1 ? t('connJustNow') : `${d} ${t('connMin')}`; };
+const connsHtml = () => {
+  const list = (room.conns || []).filter(c => !c.did || c.did !== did); // this tab is not news to itself
+  if (!list.length) return `<div class="screens">${t('screensNone')}</div>`;
+  return `<div class="conns"><div class="hint">${t('connTitle')}</div>${list.map((c, i) => `<div class="conn">
+    <div class="cname"><b>${esc(c.name || `${t(SCREEN_LABEL[c.screen] || 'sStage')} ${i + 1}`)}</b> <span class="hint">${t(SCREEN_LABEL[c.screen] || 'sStage')} · ${sinceText(c.since)}</span></div>
+    <div class="sbtns">${c.did ? `<button data-cname="${esc(c.did)}" data-cid="${esc(c.id)}">${t('connName')}</button>` : ''}<button data-cclose="${esc(c.id)}" class="danger">${t('connClose')}</button></div>
+  </div>`).join('')}</div>`;
+};
 const screensHtml = () => {
   const s = room.screens; if (!s) return '';
+  if (parts[2] === 'control') return connsHtml(); // the panel lists them one by one, with names
   // The list is of OTHER screens: the one you are looking at is not news to you, and counting it would mean
   // this line can never say "nothing else is open" on the operator screen, which is where that matters most.
   const n = { ...s }, mine = SCREEN_NAMES[parts[2]];
@@ -164,13 +190,15 @@ if (parts[0] === 'login') {
   // Which screen this page is: the server decides what each key may open.
   const pageView = { control: 'control', operator: 'operator', moderate: 'moderator', output: 'output', agenda: 'agenda', ask: 'ask' }[parts[2]] || 'full';
   const needsKey = parts[2] === 'control' || parts[2] === 'operator' || parts[2] === 'moderate'; // screens that are useless without a key
-  const vq = `?view=${pageView}&key=${encodeURIComponent(key || '')}`;
+  const vq = `?view=${pageView}&key=${encodeURIComponent(key || '')}${did ? `&did=${did}` : ''}`;
   drawLink();
   const startEvents = () => {
     const es = new EventSource(`/api/rooms/${parts[1]}/events${vq}`);
     es.onopen = () => setLink('live');
     es.onmessage = e => { const d = JSON.parse(e.data); offset = d.now - Date.now(); room = d.room; setLink('live'); render(); };
+    es.addEventListener('kicked', () => { kicked = true; try { es.close(); } catch {} closedView(); });
     es.onerror = () => {
+      if (kicked) return; // somebody closed this screen on purpose: do not reconnect behind their back
       if (es.readyState === 2) { setLink('closed'); probeRoom(); return; }
       if (link === 'live') setLink('retrying'); // the browser retries on its own; the grace timer decides when to say it is lost
     };
@@ -462,6 +490,13 @@ function bindControls() {
   app.querySelectorAll('[data-imp]').forEach(c => c.onchange = () => { imp.ticks[+c.dataset.imp] = c.checked; const b = app.querySelector('[data-a=impadd]'); if (b) { const n = imp.rows = (imp.prev?.rows || []).filter((r, i) => imp.ticks[i]).length; b.textContent = `${t('impAdd')} ${n} ${t('impTalks')}`; b.disabled = !n; } });
   $('#name').onchange = e => act({ type: 'rename', name: e.target.value });
   app.querySelectorAll('[data-qr]').forEach(b => b.onclick = () => drawQr(b, b.closest('.share').querySelector('.qrp')));
+  app.querySelectorAll('[data-cname]').forEach(b => b.onclick = () => {
+    const row = b.closest('.conn'), cur = (room.conns || []).find(c => c.id === b.dataset.cid);
+    const v = prompt(t('connAsk'), cur?.name || '');
+    if (v === null) return;
+    act({ type: 'nameConn', did: b.dataset.cname, name: v.trim() });
+  });
+  app.querySelectorAll('[data-cclose]').forEach(b => b.onclick = () => { if (confirm(t('connCloseAsk'))) act({ type: 'closeConn', id: b.dataset.cclose }); });
   app.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); } catch { const i = b.closest('.share').querySelector('input'); i.select(); document.execCommand('copy'); }
     b.textContent = t('copied'); setTimeout(() => (b.textContent = t('copy')), 1500);

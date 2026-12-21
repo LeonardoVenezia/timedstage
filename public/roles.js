@@ -14,6 +14,7 @@ export const ACTIONS = [
   'rename', 'setStart', 'schedule', 'setStyle',
   'questionStatus',
   'setViewPassword', 'resetViewers', 'rotateReadKey', 'rotateRoleKey',
+  'nameConn', 'closeConn',
 ];
 // Actions each role may send. The control key may send every action.
 export const ROLE_ACTIONS = {

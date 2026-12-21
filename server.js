@@ -61,11 +61,19 @@ const screensOf = room => {
   for (const c of clients.get(room.id) || []) if (c.screen in n) n[c.screen]++;
   return n;
 };
+// The screens that are open, one line each, so the panel can say "Stage left" instead of "2 stage screens".
+// A name belongs to the device (a random id it keeps in its browser), so it survives a reconnect.
+const connName = (room, c) => (c.did && room.deviceNames?.[c.did]) || c.name || '';
+const connsOf = room => [...(clients.get(room.id) || [])]
+  .filter(c => c.screen)
+  .map(c => ({ id: c.id, screen: c.screen, name: connName(room, c), did: c.did || null, since: c.since }))
+  .sort((a, b) => a.since - b.since);
 // Reduced state per view. The agenda never gets the countdown timing, the ask page only the name,
 // the moderator only the event name, and the control state is the only one that carries the keys.
 function stateFor(room, view, role = 'control') {
   const full = publicRoom(room);
   if (view === 'control' || view === 'operator') full.screens = screensOf(room); // the two screens that show the count
+  if (view === 'control') full.conns = connsOf(room); // who is open, to name and to close
   if (view === 'control') return { ...full, role, locked: Object.keys(room.passwords || {}), readKey: room.readKey, operatorKey: room.operatorKey, moderatorKey: room.moderatorKey };
   if (view === 'full' || view === 'operator') return { ...full, role, locked: Object.keys(room.passwords || {}) }; // the operator screen needs the talks and the run
   if (view === 'moderator') return { id: full.id, name: full.name, role };
@@ -116,6 +124,22 @@ function serverAction(room, a) {
     room.version++; return true;
   }
   if (a.type === 'resetViewers') { room.viewEpoch = (room.viewEpoch || 0) + 1; room.version++; return true; }
+  if (a.type === 'nameConn') { // the name belongs to the device, so a reconnect keeps it
+    const name = String(a.name || '').trim().slice(0, 40);
+    const key = String(a.did || '');
+    if (!key) throw new Error('no device');
+    room.deviceNames ||= {};
+    if (!name) delete room.deviceNames[key]; else room.deviceNames[key] = name;
+    if (!Object.keys(room.deviceNames).length) delete room.deviceNames;
+    room.version++; return true;
+  }
+  if (a.type === 'closeConn') {
+    const c = [...(clients.get(room.id) || [])].find(x => x.id === a.id);
+    if (!c) throw new Error('no such screen');
+    clients.get(room.id).delete(c); // out of the list first, so the panel does not see it again
+    c.close?.();
+    room.version++; return true;
+  }
   return false;
 }
 // Enforce the role, then run the action. Returns {code, body} when refused or invalid, null when done.
@@ -224,13 +248,17 @@ http.createServer(async (req, res) => {
       // The screen this connection keeps receiving: what it asked for when its key may open it, else what its key opens.
       const want = url.searchParams.get('view');
       const view = ac.role === 'view' ? kindFor(ac) : want && canOpen(ac.role, want) ? want : ROLE_HOME[ac.role];
-      const client = { res, kind: kindFor(ac), role: ac.role || 'view', view, screen: screenOf(view, kindFor(ac), ac.role) };
+      const client = {
+        res, id: crypto.randomBytes(4).toString('hex'), did: (url.searchParams.get('did') || '').slice(0, 40),
+        since: Date.now(), kind: kindFor(ac), role: ac.role || 'view', view, screen: screenOf(view, kindFor(ac), ac.role),
+      };
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
       res.write(`data: ${JSON.stringify({ room: st, now: Date.now() })}\n\n`);
       if (!clients.has(room.id)) clients.set(room.id, new Set());
       clients.get(room.id).add(client);
       broadcast(room); // a screen opened: the control panel's count changes now, not on the next action
       const ka = setInterval(() => res.write(': ka\n\n'), 20000);
+      client.close = () => { try { res.write('event: kicked\ndata: {}\n\n'); } catch {} try { res.end(); } catch {} };
       req.on('close', () => { clearInterval(ka); clients.get(room.id)?.delete(client); broadcast(room); }); // and a screen closed
       return;
     }

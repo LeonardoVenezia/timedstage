@@ -102,6 +102,8 @@ curl -s -X POST -H "Authorization: Bearer $CTL" -d '{"type":"message","text":"2 
 | `questionStatus` | `id`, `status` (`pending`, `shown`, `dismissed`) | Moderate a question; `shown` puts it on stage. | control, moderator |
 | `setViewPassword` | `view` (`output`, `agenda`, `ask`), `password` (4 to 100 characters, empty removes) | Password for a screen. | control |
 | `resetViewers` | | Ask for the passwords again on every device. | control |
+| `nameConn` | `did` (the device id the screen sends), `name` (up to 40 characters, empty clears) | Give a screen a name the panel shows, like "Stage left". The name follows the device, so it survives a reconnect. | control |
+| `closeConn` | `id` (from `conns` in the control state) | Close one screen. It is told why before the connection ends, so it stops instead of reconnecting. | control |
 | `rotateReadKey` | | Replace the read key. | control |
 | `rotateRoleKey` | `role` (`operator`, `moderator`, `read`) | Replace one role's key. | control |
 

@@ -92,17 +92,21 @@ test('the screens line lists the other screens, never the one you are looking at
     const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: '{}' })).json();
     const { operatorKey } = (await (await fetch(`http://localhost:${sp}/api/v1/rooms/${id}`, { headers: { authorization: `Bearer ${key}` } })).json()).room;
     const txt = p => p.ev(`document.querySelector('.screens')?.textContent || ''`);
+    // The control panel lists the open screens one by one, so it can name them and close them.
+    const conns = p => p.ev(`[...document.querySelectorAll('.conn .cname')].map(x => x.textContent.trim())`);
     const ctl = await page(cp, `http://localhost:${sp}/r/${id}/control?key=${key}`);
     const op = await page(cp, `http://localhost:${sp}/r/${id}/operator?key=${operatorKey}`);
     await sleep(1800);
-    assert.doesNotMatch(await txt(ctl), /control/, 'the control panel does not list itself');
-    assert.match(await txt(ctl), /operator/, 'the control panel sees the operator screen');
+    assert.ok(!(await conns(ctl)).some(c => /control/i.test(c)), 'the control panel does not list itself');
+    assert.equal((await conns(ctl)).length, 1, 'the control panel sees the operator screen');
+    assert.match((await conns(ctl))[0], /operator/i, 'and says what it is');
     assert.doesNotMatch(await txt(op), /operator/, 'the operator screen does not list itself');
     assert.equal(await txt(op), 'No other screen is open right now', 'and it can say that nothing else is open');
     const out = await page(cp, `http://localhost:${sp}/r/${id}/output`);
     await sleep(1800);
     assert.match(await txt(op), /^Screens connected: stage$/, `the operator sees the stage and nothing else, got ${await txt(op)}`);
-    assert.match(await txt(ctl), /stage/, 'the control panel sees the stage too');
+    assert.equal((await conns(ctl)).length, 2, 'the control panel sees the stage too');
+    assert.ok((await conns(ctl)).some(c => /stage/i.test(c)), `including the stage screen, got ${JSON.stringify(await conns(ctl))}`);
     out.close(); op.close(); ctl.close();
   } finally { br.kill(); srv.kill(); }
 });
