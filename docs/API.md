@@ -88,6 +88,7 @@ curl -s -X POST -H "Authorization: Bearer $CTL" -d '{"type":"message","text":"2 
 | `fixDelay` | | Accept the delay: over/under goes back to zero and the planned times move by the same amount. | control, operator |
 | `message` | `text`, `color`, `flash`, `visible` | Show a message on the stage screen. A visible message ends a blackout, so nothing sent to the room is swallowed. | control |
 | `undo` | | Put the rundown back the way it was before the last edit that throws work away (delete a talk or a section, move, change a duration, change a section's start). The stack lives in the room, so it survives a page reload. | control |
+| `setPreShow` | `on` (true or false) | Countdown to the planned event start on the stage screen before anything is running. It disappears by itself when the start time passes. On by default. | control |
 | `setChimes` | `chimes`: `[{at, on}]` (up to 6; `at` is seconds before the end, 0 to 3600) | Sounds the stage screen plays by itself at a threshold: 5 minutes left, 1 minute, time is up. Empty list turns them off. | control |
 | `hideMessage` | | Hide the message. | control |
 | `blackout` | `on` (true or false), `show` (`black` or `clock`) | Put the stage screen in blackout, or take it out. No fields toggles; `show` alone changes what the stage shows while leaving the blackout as it is. The timer keeps running, so the clock is right when the screen comes back. | control, operator |

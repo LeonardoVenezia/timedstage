@@ -28,6 +28,7 @@ code{background:#222631;padding:1px 5px;border-radius:4px;font-size:.9em}
 .status{font-size:1.05em;margin:4px 0 8px}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#6b7280;margin-right:6px}.dot.on{background:#34d27b}
 .now{font-style:normal;font-size:.7em;font-weight:700;background:#d22;color:#fff;border-radius:4px;padding:1px 6px}
+.big.pre{font-variant-numeric:tabular-nums;letter-spacing:.01em}
 .big{font-variant-numeric:tabular-nums;font-weight:700;font-size:22vw;text-align:center;line-height:1}
 .big.sm{font-size:min(18vw,120px);background:#000;border-radius:10px;padding:14px;margin:8px 0}
 .yellow{color:#fc0}.red{color:#f44}.overtime{color:#f44;animation:fl 1s steps(2) infinite}

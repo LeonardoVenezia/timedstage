@@ -433,3 +433,22 @@ test('a rundown that lives in a Google Sheet: the link is read, and nothing else
   const gone = { ok: false, status: 404, text: async () => '' };
   await assert.rejects(() => fetchSheet(link, { fetchImpl: async () => gone }), /no such sheet/);
 });
+
+test('the stage counts down to the event start, on by default, and only before it starts', () => {
+  const r = newRoom('Congreso');
+  assert.deepEqual(publicRoom(r).preShow, { on: true }, 'a new room counts down before the show');
+  apply(r, { type: 'setPreShow', on: false }); assert.deepEqual(publicRoom(r).preShow, { on: false });
+  apply(r, { type: 'setPreShow', on: true }); assert.deepEqual(publicRoom(r).preShow, { on: true });
+  assert.throws(() => apply(r, { type: 'setPreShow' }), /bad preShow/);
+  // what the countdown counts to: the first planned start, date included
+  r.startAt = '09:00'; r.startDate = '2026-12-22'; r.timers = [newTimer({ title: 'Apertura', duration: 600 })];
+  const first = plan(r).rows[0];
+  assert.equal(first.date, '2026-12-22'); assert.equal(first.start, '09:00');
+  assert.equal(first.atMs, new Date(2026, 11, 22, 9, 0, 0).getTime(), 'the countdown has an exact moment to reach');
+  // a section that starts the day later moves it
+  const d2 = newTimer({ title: 'Dia 2', heading: true, startAt: '09:00', date: '2026-12-23' });
+  r.timers.unshift(d2);
+  assert.equal(plan(r).rows[0].date, '2026-12-23', 'the countdown follows the first thing on the rundown');
+  // the operator key runs the show but does not change this
+  assert.equal(can('control', 'setPreShow'), true); assert.equal(can('operator', 'setPreShow'), false);
+});

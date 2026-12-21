@@ -247,6 +247,19 @@ if (parts[0] === 'login') {
 }
 const editing = () => /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement?.tagName || '') && app.contains(document.activeElement);
 
+// Before the event starts the stage screen counts down to the planned start, by itself: the tick already runs
+// every 200 ms, so the number comes down on its own and nobody has to reload. The shape of the number is chosen
+// once, when the countdown begins, so it never changes width in the last seconds and the digits never jump; at
+// zero it steps out of the way and the normal display takes over, again with nobody touching anything.
+function preShow(d) {
+  if (parts[2] !== 'output' || room.preShow?.on === false || !room.startAt || d.timer) return null;
+  const first = plan(room).rows.find(r => r.atMs != null);
+  if (!first) return null;
+  const left = first.atMs - now();
+  if (left <= 0) return null;
+  if (preShow.id !== first.id) { preShow.id = first.id; preShow.hours = left >= 3600000; }
+  return { text: fmt(left, preShow.hours ? 'always' : true), label: `${room.name} · ${t('preShowStarts')}` };
+}
 function timerText(d) {
   if (d.phase === 'clock') return new Date(now()).toLocaleTimeString([], { hour12: false });
   return d.timer ? fmt(d.remainingMs) : '--:--';
@@ -351,7 +364,7 @@ function render() {
       ${room.undo ? `<div class="undobar"><span>${t('undoT')}: ${t(UNDO_LABEL[room.undo.label] || 'undoEdit')}${room.undo.title ? ` <b>${esc(room.undo.title)}</b>` : ''}</span><button data-a="undo">${t('undoBtn')}</button></div>` : ''}
       <section><h2>${t('schedule')}</h2>
         <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><label class="chk">${t('eventDate')} <input type="date" id="startDate" value="${room.startDate || ''}"></label><span class="hint">${pl.end ? `${t('total')}: ${durText(pl.total)} · ${t('endsAt')} ${pl.end}${pl.days > 1 ? ' (' + shortDay(pl.endDate) + ')' : ''}` : t('startsHelp')}</span></div>
-        <div class="row chimerow"><span>${t('chimesT')}</span>${[[300, 'chime5'], [60, 'chime1'], [0, 'chimeEnd']].map(([at, k]) => `<label class="chk"><input type="checkbox" data-chime="${at}" ${(room.chimes || []).some(c => c.on && c.at === at) ? 'checked' : ''}> ${t(k)}</label>`).join('')}<span class="hint">${t('chimesHelp')}</span></div>
+        <div class="row chimerow"><label class="chk"><input type="checkbox" id="preShow" ${room.preShow?.on === false ? '' : 'checked'}> ${t('preShowT')}</label><span>${t('chimesT')}</span>${[[300, 'chime5'], [60, 'chime1'], [0, 'chimeEnd']].map(([at, k]) => `<label class="chk"><input type="checkbox" data-chime="${at}" ${(room.chimes || []).some(c => c.on && c.at === at) ? 'checked' : ''}> ${t(k)}</label>`).join('')}<span class="hint">${t('chimesHelp')}</span></div>
         <div class="tl">${room.timers.map((x, i) => x.heading ? `<div class="trow hrow" data-id="${x.id}"><span class="hmark">§</span><input data-f="title" class="hin" value="${esc(x.title)}" aria-label="${t('section')}"><input type="time" data-sec="time" class="hstart" value="${x.startAt || ''}" aria-label="${t('secStart')}" title="${t('secStartHint')}"><input type="date" data-sec="date" class="hdate" value="${x.date || ''}" aria-label="${t('eventDate')}"><span class="plan">${planText(pl, pl.rows[i])}</span><details class="menu" data-k="m-${x.id}"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop"><div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div><button data-a="del" class="danger">${t('delSec')}</button></div></details></div>` : `<div class="trow ${x.id === room.run.timerId ? 'cur' : ''}" data-id="${x.id}">
           <button data-a="startid" class="tplay" title="${t('runTalk')}" aria-label="${t('runTalk')} ${i + 1}">▶</button>
           <input data-f="title" value="${esc(x.title)}" placeholder="${t('talkTitle')}" aria-label="${t('talkTitle')}">
@@ -490,9 +503,10 @@ function tick() {
   const endChime = (room.chimes || []).some(c => c.on && c.at === 0);
   if (parts[2] === 'output' && key2 !== lastPhase) { if (lastPhase !== null && d.running) { if (d.phase === 'red') beep(660, 200); if (d.phase === 'overtime' && !endChime) beep(440, 600); } lastPhase = key2; }
   chimes(d);
-  big.textContent = timerText(d); big.className = 'big ' + (parts[2] === 'output' ? '' : 'sm ') + (d.phase || '');
+  const pre = preShow(d);
+  big.textContent = pre ? pre.text : timerText(d); big.className = 'big ' + (parts[2] === 'output' ? '' : 'sm ') + (pre ? 'pre' : (d.phase || ''));
   if (parts[2] === 'output') { const o = opt(); document.body.classList.remove('dark', 'light', 'green'); document.body.classList.add(o.theme); big.style.fontSize = (d.phase === 'clock' || big.textContent.length > 5 ? o.size * 0.62 : o.size) + 'vw'; }
-  const ttl = $('#ttl'); if (ttl) ttl.textContent = d.timer ? `${d.timer.title}${d.timer.speaker ? ' · ' + d.timer.speaker : ''}` : '';
+  const ttl = $('#ttl'); if (ttl) ttl.textContent = pre ? pre.label : d.timer ? `${d.timer.title}${d.timer.speaker ? ' · ' + d.timer.speaker : ''}` : '';
   const info = runInfo(room, now());
   const tod = $('#tod'); if (tod) tod.textContent = new Date(now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const ou = $('#ou');
@@ -538,6 +552,7 @@ function bindControls() {
     const r = await act(action); if (!r.ok) alert((await r.json().catch(() => ({}))).error || 'Error'); });
   $('#startAt').onchange = e => act({ type: 'setStart', time: e.target.value });
   if ($('#startDate')) $('#startDate').onchange = e => act({ type: 'setStart', date: e.target.value });
+  if ($('#preShow')) $('#preShow').onchange = e => act({ type: 'setPreShow', on: e.target.checked });
   app.querySelectorAll('[data-chime]').forEach(i => i.onchange = () => {
     const on = [...app.querySelectorAll('[data-chime]')].filter(x => x.checked).map(x => ({ at: +x.dataset.chime, on: true }));
     act({ type: 'setChimes', chimes: on });

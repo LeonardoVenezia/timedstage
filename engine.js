@@ -14,6 +14,8 @@ export function newRoom(name = 'Untitled event') {
     blackout: { on: false, show: 'black' },
     // chimes: sounds the stage screen plays by itself at a threshold. Empty until someone turns one on.
     chimes: [],
+    // preShow: before the event starts, the stage screen counts down to the planned start. On unless turned off.
+    preShow: { on: true },
     version: 0,
   };
 }
@@ -249,6 +251,10 @@ export function apply(room, a, now = Date.now()) {
       room.undoNote = { at: now, label: u.label, title: u.title };
       break;
     }
+    case 'setPreShow': { // countdown to the event start on the stage screen, before anything is running
+      if (a.on === undefined) throw new Error('bad preShow');
+      room.preShow = { on: !!a.on }; break;
+    }
     case 'setChimes': { // sounds the stage plays by itself: [{ at: seconds before the end, on }]
       if (!Array.isArray(a.chimes)) throw new Error('bad chimes');
       const seen = new Set(), out = [];
@@ -340,7 +346,7 @@ export function runInfo(room, now = Date.now()) {
   };
 }
 
-export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, chimes: r.chimes || [], undo: undoLast(r) ? { label: undoLast(r).label, title: undoLast(r).title } : null, undoNote: r.undoNote || null, id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
+export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, chimes: r.chimes || [], preShow: r.preShow || { on: true }, undo: undoLast(r) ? { label: undoLast(r).label, title: undoLast(r).title } : null, undoNote: r.undoNote || null, id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
 
 // Linked timers: when a running countdown reaches zero and it is `linked`,
 // start the next timer at the exact moment the previous one ended (no drift).
