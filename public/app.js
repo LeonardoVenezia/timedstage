@@ -56,6 +56,10 @@ const did = (() => {
   } catch { return ''; }
 })();
 const KEY_TEXT = { operator: ['opKey', 'opKeyD'], moderator: ['modKey', 'modKeyD'], read: ['readKey', 'readKeyD'] };
+// The steps an operator actually reaches for: ten minutes down to one second. The sign is the button, so the
+// menu stays six lines long instead of twelve.
+let seeking = false; // true while the playhead is being dragged
+const STEPS = [{ s: 600, label: '10 min' }, { s: 300, label: '5 min' }, { s: 60, label: '1 min' }, { s: 30, label: '30 s' }, { s: 10, label: '10 s' }, { s: 1, label: '1 s' }];
 // A screen closed from the control panel: it stops and says why, instead of reconnecting all night.
 let kicked = false;
 const closedView = () => {
@@ -101,7 +105,7 @@ const impPrevHtml = () => {
 };
 // Timing readout (time of day, over/under, planned and estimated finish) and the room progress bar.
 const readoutHtml = () => `<div class="readout"><span class="tod" id="tod">--:--</span><button id="ou" class="ou" title="${t('fixDelayH')}">—</button><span>${t('endsAt')} <b id="ends">—</b></span><span>${t('estT')} <b id="est">—</b></span></div>`;
-const progHtml = () => `<div class="prog"><div id="pg" class="bar" style="width:0%"></div></div><div class="left" id="left"></div>`;
+const progHtml = () => `<div class="prog" id="prog" role="slider" tabindex="0" aria-label="${t('seekAria')}"><div id="pg" class="bar" style="width:0%"></div></div><div class="left" id="left"></div>`;
 // Who is actually watching: the server counts the live connections, so this says "the stage screen is open",
 // not "somebody has the link". Only the control panel and the operator screen get this.
 const SCREEN_NAMES = { control: 'control', operator: 'operator', output: 'stage', agenda: 'agenda', ask: 'questions', moderate: 'moderator' };
@@ -250,7 +254,8 @@ function render() {
     app.innerHTML = `<header class="top"><b>Timedstage</b><span>${t('opT')}</span>${langSel()}</header><main class="op">
       <div id="status" class="status"></div>${readoutHtml()}<div id="big" class="big sm"></div><div id="curNotes" class="curnotes"></div>
       <div class="opbtns">${room.run.running ? `<button data-a="pause" class="primary">${t('pause')}</button>` : `<button data-a="start" class="primary">${t('start')}</button>`}<button data-a="next">${t('next')}</button></div>
-      <div class="opbtns small"><button data-a="prev">${t('prev')}</button><button data-a="adj" data-s="-60">${t('minus1')}</button><button data-a="adj" data-s="60">${t('plus1')}</button><button data-a="blackout" class="bo${room.blackout?.on ? ' on' : ''}">${room.blackout?.on ? t('blackoutOn') : t('blackout')}</button></div>${progHtml()}${screensHtml()}<div id="boEnd" class="boend"></div>
+      <div class="opbtns small"><button data-a="prev">${t('prev')}</button><button data-a="adj" data-s="-60">${t('minus1')}</button><button data-a="adj" data-s="60">${t('plus1')}</button><button data-a="blackout" class="bo${room.blackout?.on ? ' on' : ''}">${room.blackout?.on ? t('blackoutOn') : t('blackout')}</button></div>
+      <div class="opbtns small"><button data-a="adjsel" data-sign="-1">− <span class="sv"></span></button><select id="adjStep" class="stepsel">${STEPS.map(x => `<option value="${x.s}">${x.label}</option>`).join('')}</select><button data-a="adjsel" data-sign="1">+ <span class="sv"></span></button></div>${progHtml()}${screensHtml()}<div id="boEnd" class="boend"></div>
       <ol class="agenda">${room.timers.map(x => x.heading ? `<li class="hd"><b>${esc(x.title)}</b></li>` : `<li class="${x.id === cur ? 'cur' : ''}" data-id="${x.id}"><div><b>${esc(x.title)}</b>${x.speaker ? ` <span class="sp">${esc(x.speaker)}</span>` : ''}</div><div class="row"><span class="dur">${durText(x.duration)}</span><button data-a="startid" aria-label="${t('runTalk')}">▶</button></div></li>`).join('')}</ol></main>`;
     bindLang(); bindOU();
     app.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const k = b.dataset.a, id = b.closest('[data-id]')?.dataset.id;
@@ -315,6 +320,8 @@ function render() {
           <details class="menu" data-k="more"><summary class="btn">${t('more')}</summary><div class="pop">
             <button data-a="prev">${t('prev')}</button><button data-a="reset">${t('reset')}</button>
             <button data-a="adj" data-s="60">${t('plus1')}</button><button data-a="adj" data-s="-60">${t('minus1')}</button>
+            <label>${t('step')}<select id="adjStep">${STEPS.map(x => `<option value="${x.s}">${x.label}</option>`).join('')}</select></label>
+            <div class="row"><button data-a="adjsel" data-sign="-1">− <span class="sv"></span></button><button data-a="adjsel" data-sign="1">+ <span class="sv"></span></button></div>
             <label>${t('blackoutShow')}<select id="bshow"><option value="black"${room.blackout?.show !== 'clock' ? ' selected' : ''}>${t('blackoutBlack')}</option><option value="clock"${room.blackout?.show === 'clock' ? ' selected' : ''}>${t('blackoutClock')}</option></select></label></div></details>
         </div>
         ${progHtml()}${screensHtml()}<div id="boEnd" class="boend"></div>
@@ -448,8 +455,8 @@ function tick() {
     ou.className = 'ou ' + (o == null ? '' : o > 999 ? 'over' : o < -999 ? 'under' : 'ok'); }
   const ends = $('#ends'); if (ends) ends.textContent = info.endsAt || '—';
   const est = $('#est'); if (est) est.textContent = info.estimated || '—';
-  const pg = $('#pg'); if (pg) { pg.style.width = (info.progress * 100).toFixed(1) + '%'; pg.style.minWidth = info.progress > 0 ? '4px' : '0'; }
-  const lf = $('#left'); if (lf) lf.textContent = info.totalMs ? `${fmt(info.leftMs)} ${t('leftT')}` : '';
+  const pg = $('#pg'); if (pg && !seeking) { pg.style.width = (info.progress * 100).toFixed(1) + '%'; pg.style.minWidth = info.progress > 0 ? '4px' : '0'; }
+  const lf = $('#left'); if (lf && !seeking) lf.textContent = info.totalMs ? `${fmt(info.leftMs)} ${t('leftT')}` : '';
   // A blackout can end without the person at this screen doing it (a moderator question, a message from
   // another panel), so the reason stays visible for a few seconds instead of the stage just lighting up.
   const be = $('#boEnd');
@@ -490,6 +497,37 @@ function bindControls() {
   app.querySelectorAll('[data-imp]').forEach(c => c.onchange = () => { imp.ticks[+c.dataset.imp] = c.checked; const b = app.querySelector('[data-a=impadd]'); if (b) { const n = imp.rows = (imp.prev?.rows || []).filter((r, i) => imp.ticks[i]).length; b.textContent = `${t('impAdd')} ${n} ${t('impTalks')}`; b.disabled = !n; } });
   $('#name').onchange = e => act({ type: 'rename', name: e.target.value });
   app.querySelectorAll('[data-qr]').forEach(b => b.onclick = () => drawQr(b, b.closest('.share').querySelector('.qrp')));
+  // − / + apply whatever step the menu holds, to the second
+  const stepVal = () => +($('#adjStep')?.value || 60);
+  const stepLabel = () => ($('#adjStep')?.selectedOptions?.[0]?.textContent || '1 min');
+  app.querySelectorAll('.sv').forEach(x => { x.textContent = stepLabel(); });
+  if ($('#adjStep')) $('#adjStep').onchange = () => { app.querySelectorAll('.sv').forEach(x => { x.textContent = stepLabel(); }); };
+  // (the generic [data-a] handler below owns the click, so adjsel is wired there, not here)
+  // Drag the progress bar to jump: while dragging it shows where it would land, and one action sends the jump.
+  const prog = $('#prog');
+  if (prog) {
+    const seekAt = e => {
+      const r = prog.getBoundingClientRect(), f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      const d = display(room, now()), dur = d.timer?.duration || 0;
+      if (!dur || d.timer?.mode === 'clock') return null;
+      return { f, d, target: Math.round(dur * (d.timer.mode === 'countup' ? f : 1 - f)) };
+    };
+    const show = (e, commit) => {
+      const s = seekAt(e); if (!s) return;
+      $('#pg').style.width = (s.f * 100).toFixed(1) + '%';
+      const lf = $('#left'); if (lf) lf.textContent = t('seekTo') + ' ' + fmt(s.target * 1000);
+      if (commit) { act({ type: 'adjust', seconds: Math.round((s.target * 1000 - s.d.remainingMs) / 1000) }); }
+    };
+    prog.onpointerdown = e => { seeking = true; prog.setPointerCapture(e.pointerId); show(e, false); };
+    prog.onpointermove = e => { if (seeking) show(e, false); };
+    prog.onpointerup = e => { if (!seeking) return; show(e, true); seeking = false; };
+    prog.onkeydown = e => {
+      const d = display(room, now()), dur = d.timer?.duration || 0; if (!dur) return;
+      const step = e.shiftKey ? 60 : 10;
+      if (e.key === 'ArrowLeft') { act({ type: 'adjust', seconds: d.timer.mode === 'countup' ? -step : step }); e.preventDefault(); }
+      if (e.key === 'ArrowRight') { act({ type: 'adjust', seconds: d.timer.mode === 'countup' ? step : -step }); e.preventDefault(); }
+    };
+  }
   app.querySelectorAll('[data-cname]').forEach(b => b.onclick = () => {
     const row = b.closest('.conn'), cur = (room.conns || []).find(c => c.id === b.dataset.cid);
     const v = prompt(t('connAsk'), cur?.name || '');
@@ -508,6 +546,7 @@ function bindControls() {
     if (a === 'start') act({ type: 'start' });
     else if (['pause', 'reset', 'next', 'prev'].includes(a)) act({ type: a });
     else if (a === 'adj') act({ type: 'adjust', seconds: +b.dataset.s });
+    else if (a === 'adjsel') act({ type: 'adjust', seconds: +b.dataset.sign * stepVal() });
     else if (a === 'startid') act({ type: 'start', id });
     else if (a === 'up') act({ type: 'move', id, dir: -1 });
     else if (a === 'down') act({ type: 'move', id, dir: 1 });

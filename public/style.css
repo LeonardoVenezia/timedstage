@@ -156,3 +156,9 @@ body.nolink .status{opacity:.5}
 .conn{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:4px 0;flex-wrap:wrap}
 .conn .cname{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .conn .cname .hint{margin:0}
+
+/* The progress bar is also the playhead: it says so, and it grows a little while you drag it. */
+.prog{cursor:pointer;touch-action:none;position:relative}
+.prog:hover{height:12px}
+.prog:focus-visible{outline:2px solid #2d6cdf;outline-offset:3px}
+.stepsel{padding:10px 8px;font-size:1em}
