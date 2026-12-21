@@ -140,7 +140,7 @@ const deviceZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().
 const tzOptions = () => {
   const mine = deviceZone();
   const list = [...new Set([...TZ_LIST, ...(mine ? [mine] : []), ...(room?.tz ? [room.tz] : [])])];
-  const label = z => z === 'UTC' ? 'UTC' : z.replace(/_/g, ' ').split('/').reverse().join(' · ');
+  const label = z => z === 'UTC' ? 'UTC' : z.split('/').map(p => p.replace(/_/g, ' ')).join(' / ');
   return `<option value=""${room?.tz ? '' : ' selected'}>${t('tzDevice')}${mine ? ` (${label(mine)})` : ''}</option>` + list.map(z => `<option value="${z}"${room?.tz === z ? ' selected' : ''}>${label(z)}</option>`).join('');
 };
 // The reasons a backup can be refused, said in the language of the screen instead of the server's English.
