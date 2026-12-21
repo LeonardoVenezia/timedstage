@@ -96,7 +96,8 @@ curl -s -X POST -H "Authorization: Bearer $CTL" -d '{"type":"message","text":"2 
 | `addHeading` | `title` | Add a section heading. | control |
 | `importTimers` | `timers`: `[{title, speaker, notes, duration}]` | Add many talks. | control |
 | `rename` | `name` | Rename the event. | control |
-| `setStart` | `time` (`"09:00"`, empty to clear) | Planned start of the event. | control |
+| `setStart` | `time` (`"09:00"`, empty to clear), `date` (`"2026-12-22"`, empty to clear) | Planned start of the event, and the day it happens on. Without a date the plan uses today. | control |
+| `setSectionStart` | `id` (a section), `time` (`"13:00"`, empty to clear), `date` (optional `"2026-12-22"`) | Give a section its own start: a lunch break, or the morning of day two. The talks after it are planned from there. | control |
 | `schedule` | `id`, `at` (ms since 1970, `null` clears) | Start a talk at a clock time. | control |
 | `setStyle` | any of `theme` (`dark`, `light`, `green`), `font` (`sans`, `mono`, `serif`), `size` (10 to 40), `title` (true or false) | Look of the stage screen. | control |
 | `questionStatus` | `id`, `status` (`pending`, `shown`, `dismissed`) | Moderate a question; `shown` puts it on stage. | control, moderator |

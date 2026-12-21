@@ -108,6 +108,22 @@ const readoutHtml = () => `<div class="readout"><span class="tod" id="tod">--:--
 const progHtml = () => `<div class="prog" id="prog" role="slider" tabindex="0" aria-label="${t('seekAria')}"><div id="pg" class="bar" style="width:0%"></div></div><div class="left" id="left"></div>`;
 // Who is actually watching: the server counts the live connections, so this says "the stage screen is open",
 // not "somebody has the link". Only the control panel and the operator screen get this.
+// A rundown that runs over more than one day says so: the agenda gets a line per day, and the plan column
+// carries the date, so a congress of three days reads as three days instead of one long blur.
+const shortDay = d => { const [, m, dd] = String(d).split('-'); return `${dd}/${m}`; };
+const planText = (pl, r, withDay = true) => !r || !r.start ? '' : `${withDay && pl.days > 1 && r.date ? shortDay(r.date) + ' ' : ''}${r.start === r.end ? r.start : r.start + '–' + r.end}`;
+const agendaHtml = pl => {
+  const notes = qs.get('notes') === '1';
+  let day = null;
+  const items = room.timers.map(x => {
+    const r = pl.rows.find(y => y.id === x.id);
+    let head = '';
+    if (r && r.date && pl.days > 1 && r.date !== day) { day = r.date; head = `<li class="day"><b>${shortDay(r.date)}</b></li>`; }
+    if (x.heading) return head + `<li class="hd"><b>${esc(x.title)}</b>${x.startAt ? ` <span class="hint">${esc(x.startAt)}</span>` : ''}</li>`;
+    return head + `<li class="${x.id === room.run.timerId ? 'cur' : ''}"><div><b>${esc(x.title)}</b>${x.speaker ? ` <span class="sp">${esc(x.speaker)}</span>` : ''}${notes && x.notes ? `<div class="note">${esc(x.notes)}</div>` : ''}${x.id === room.run.timerId ? ` <em class="now">${t('now')}</em>` : ''}</div><span class="dur">${planText(pl, r, false) ? planText(pl, r, false) + ' · ' : ''}${durText(x.duration)}</span></li>`;
+  }).join('');
+  return `<ol class="agenda">${items}</ol>`;
+};
 const SCREEN_NAMES = { control: 'control', operator: 'operator', output: 'stage', agenda: 'agenda', ask: 'questions', moderate: 'moderator' };
 const SCREEN_LABEL = { stage: 'sStage', agenda: 'sAgenda', questions: 'sQuestions', operator: 'sOperator', control: 'sControl', moderator: 'sModerator' };
 const sinceText = ms => { const d = Math.max(0, Math.round((now() - ms) / 60000)); return d < 1 ? t('connJustNow') : `${d} ${t('connMin')}`; };
@@ -264,7 +280,7 @@ function render() {
     const pl = plan(room);
     app.innerHTML = `<header class="top"><b>Timedstage</b><span>${t('agenda')}</span>${langSel()}</header><main><h1>${esc(room.name)}</h1>
       <p class="hint">${t('agendaHint')}</p>
-      ${pl.end ? `<p class="hint">${t('endsAt')}: <b>${pl.end}</b></p>` : ''}${qs.get('notes') === '1' ? `<p class="hint">${t('notesOnAgenda')}</p>` : ''}<ol class="agenda">${room.timers.map(x => x.heading ? `<li class="hd"><b>${esc(x.title)}</b></li>` : `<li class="${x.id === room.run.timerId ? 'cur' : ''}"><div><b>${esc(x.title)}</b>${x.speaker ? ` <span class="sp">${esc(x.speaker)}</span>` : ''}${qs.get('notes') === '1' && x.notes ? `<div class="note">${esc(x.notes)}</div>` : ''}${x.id === room.run.timerId ? ` <em class="now">${t('now')}</em>` : ''}</div><span class="dur">${pl.rows.find(r => r.id === x.id).start ? pl.rows.find(r => r.id === x.id).start + '–' + pl.rows.find(r => r.id === x.id).end + ' · ' : ''}${durText(x.duration)}</span></li>`).join('')}</ol>${msgHtml()}</main>`; bindLang();
+      ${pl.end ? `<p class="hint">${t('endsAt')}: <b>${pl.end}${pl.days > 1 ? ' · ' + shortDay(pl.endDate) : ''}</b></p>` : ''}${qs.get('notes') === '1' ? `<p class="hint">${t('notesOnAgenda')}</p>` : ''}${agendaHtml(pl)}${msgHtml()}</main>`; bindLang();
   } else {
     if (!key) { app.innerHTML = `<main><h1>${t('notCtl')}</h1><p>${t('notCtlD')}</p><p><a href="/">${t('goHome')}</a></p></main>`; return; }
     const base = `${location.origin}/r/${room.id}`;
@@ -328,12 +344,12 @@ function render() {
       </section>
 
       <section><h2>${t('schedule')}</h2>
-        <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><span class="hint">${pl.end ? `${t('total')}: ${durText(pl.total)} · ${t('endsAt')} ${pl.end}` : t('startsHelp')}</span></div>
-        <div class="tl">${room.timers.map((x, i) => x.heading ? `<div class="trow hrow" data-id="${x.id}"><span class="hmark">§</span><input data-f="title" class="hin" value="${esc(x.title)}" aria-label="${t('section')}"><span class="plan">${pl.rows[i].start || ''}</span><details class="menu" data-k="m-${x.id}"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop"><div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div><button data-a="del" class="danger">${t('delSec')}</button></div></details></div>` : `<div class="trow ${x.id === room.run.timerId ? 'cur' : ''}" data-id="${x.id}">
+        <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><label class="chk">${t('eventDate')} <input type="date" id="startDate" value="${room.startDate || ''}"></label><span class="hint">${pl.end ? `${t('total')}: ${durText(pl.total)} · ${t('endsAt')} ${pl.end}${pl.days > 1 ? ' (' + shortDay(pl.endDate) + ')' : ''}` : t('startsHelp')}</span></div>
+        <div class="tl">${room.timers.map((x, i) => x.heading ? `<div class="trow hrow" data-id="${x.id}"><span class="hmark">§</span><input data-f="title" class="hin" value="${esc(x.title)}" aria-label="${t('section')}"><input type="time" data-sec="time" class="hstart" value="${x.startAt || ''}" aria-label="${t('secStart')}" title="${t('secStartHint')}"><input type="date" data-sec="date" class="hdate" value="${x.date || ''}" aria-label="${t('eventDate')}"><span class="plan">${planText(pl, pl.rows[i])}</span><details class="menu" data-k="m-${x.id}"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop"><div class="row"><button data-a="up">${t('up')}</button><button data-a="down">${t('down')}</button></div><button data-a="del" class="danger">${t('delSec')}</button></div></details></div>` : `<div class="trow ${x.id === room.run.timerId ? 'cur' : ''}" data-id="${x.id}">
           <button data-a="startid" class="tplay" title="${t('runTalk')}" aria-label="${t('runTalk')} ${i + 1}">▶</button>
           <input data-f="title" value="${esc(x.title)}" placeholder="${t('talkTitle')}" aria-label="${t('talkTitle')}">
           <input data-f="speaker" value="${esc(x.speaker)}" placeholder="${t('speaker')}" aria-label="${t('speaker')}">
-          <span class="plan">${pl.rows[i].start ? `${pl.rows[i].start}–${pl.rows[i].end}` : ''}</span>
+          <span class="plan">${planText(pl, pl.rows[i])}</span>
           <input data-f="duration" class="dur-in" value="${durText(x.duration)}" inputmode="numeric" placeholder="10:00" title="${t('timeTip')}" aria-label="${t('timeLbl')}">
           <details class="menu" data-k="m-${x.id}"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop">
             <label>${t('type')}<select data-f="mode">${Object.entries(types()).map(([k, v]) => `<option value="${k}" ${k === x.mode ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -491,6 +507,11 @@ function bindControls() {
     else { const pw = row.querySelector('input').value; if (pw.length < 4) { alert(t('pwShort')); return; } action = { type: 'setViewPassword', view: v, password: pw }; }
     const r = await act(action); if (!r.ok) alert((await r.json().catch(() => ({}))).error || 'Error'); });
   $('#startAt').onchange = e => act({ type: 'setStart', time: e.target.value });
+  if ($('#startDate')) $('#startDate').onchange = e => act({ type: 'setStart', date: e.target.value });
+  app.querySelectorAll('[data-sec]').forEach(i => i.onchange = () => {
+    const row = i.closest('.hrow');
+    act({ type: 'setSectionStart', id: row.dataset.id, time: row.querySelector('[data-sec=time]').value, date: row.querySelector('[data-sec=date]').value });
+  });
   if ($('#bshow')) $('#bshow').onchange = e => act({ type: 'blackout', show: e.target.value });
   $('#csvfile').onchange = async e => { const f = e.target.files[0]; if (!f) return; imp.text = (await f.text()).replace(/^\ufeff/, ''); imp.prev = parseRundown(imp.text); imp.ticks = (imp.prev.rows || []).map(() => true); e.target.value = ''; render(); };
   if ($('#impText')) $('#impText').oninput = e => { imp.text = e.target.value; };

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newRoom, newTimer, apply, display, fmt, runInfo, publicRoom } from '../engine.js';
+import { newRoom, newTimer, apply, display, fmt, runInfo, plan, publicRoom } from '../engine.js';
 
 const mk = () => { const r = newRoom('t'); apply(r, { type: 'addTimer', timer: { title: 'A', duration: 100 } }, 0); apply(r, { type: 'addTimer', timer: { title: 'B', duration: 50 } }, 0); return r; };
 
@@ -74,7 +74,6 @@ test('parseDuration: mm:ss, h:mm:ss, plain minutes, invalid', () => {
   for (const bad of ['', 'abc', '5:7', '1:2:3:4', '-3']) assert.equal(parseDuration(bad), null, bad);
 });
 
-import { plan } from '../engine.js';
 test('plan: clock times from the event start', () => {
   const r = newRoom(); r.timers.push(newTimer({ duration: 600 }), newTimer({ duration: 1800 }));
   assert.equal(plan(r).rows[0].start, null);
@@ -285,4 +284,50 @@ test('a rundown written with clock times gets its durations from the next start'
   // A sheet with both a start and a duration keeps the durations it was given.
   const both = parseRundown('Hora,Duración,Charla\n09:30,25 min,Apertura\n09:55,5 min,Cierre');
   assert.deepEqual(both.rows.map(x => [x.start, x.duration]), [['09:30', 1500], ['09:55', 300]]);
+});
+
+test('a section can pin its own start: a lunch break, and day two of a congress', () => {
+  const r = newRoom('Congreso'); r.startAt = '09:00'; r.startDate = '2026-12-22';
+  const a = newTimer({ title: 'Apertura', duration: 3600 });
+  const lunch = newTimer({ title: 'Almuerzo', heading: true, startAt: '13:00' });
+  const b = newTimer({ title: 'Tarde', duration: 1800 });
+  const d2 = newTimer({ title: 'Dia 2', heading: true, startAt: '09:00', date: '2026-12-23' });
+  const c = newTimer({ title: 'Cierre', duration: 600 });
+  r.timers = [a, lunch, b, d2, c];
+  const p = plan(r);
+  assert.equal(p.rows[0].start, '09:00', 'the first talk starts with the event');
+  assert.equal(p.rows[1].start, '13:00', 'the section jumps the clock to lunch');
+  assert.equal(p.rows[2].start, '13:00', 'and the afternoon is planned from there, not from the sum of durations');
+  assert.equal(p.rows[2].end, '13:30');
+  assert.equal(p.rows[3].date, '2026-12-23', 'day two carries its own date');
+  assert.equal(p.rows[4].start, '09:00'); assert.equal(p.rows[4].date, '2026-12-23');
+  assert.equal(p.end, '09:10'); assert.equal(p.endDate, '2026-12-23', 'and the event is seen to end on day two');
+  assert.equal(p.days, 2, 'two days, not one long blur');
+  assert.equal(p.total, 6000, 'a pinned section adds no time of its own');
+  // a section without a start carries on from the talk before it
+  const q = newRoom('Plain'); q.startAt = '10:00';
+  q.timers = [newTimer({ title: 'A', duration: 600 }), newTimer({ title: 'Pausa', heading: true }), newTimer({ title: 'B', duration: 600 })];
+  assert.equal(plan(q).rows[2].start, '10:10');
+  // the action sets it, and clears it
+  apply(r, { type: 'setSectionStart', id: lunch.id, time: '' });
+  assert.equal(plan(r).rows[2].start, '10:00', 'cleared: the plan carries on from the first talk again');
+  assert.throws(() => apply(r, { type: 'setSectionStart', id: a.id, time: '13:00' }), /no such section/);
+  assert.throws(() => apply(r, { type: 'setSectionStart', id: lunch.id, time: '25:00' }), /bad time/);
+  // the event date is part of the public room, and can be set and cleared
+  assert.equal(publicRoom(r).startDate, '2026-12-22');
+  apply(r, { type: 'setStart', date: '' }); assert.equal(publicRoom(r).startDate, null);
+  assert.throws(() => apply(r, { type: 'setStart', date: '22/12/2026' }), /bad date/);
+});
+
+test('over/under follows the plan through a lunch break, not the sum of durations', () => {
+  const r = newRoom('Gap'); r.startAt = '09:00';
+  const a = newTimer({ title: 'A', duration: 3600 });
+  const s = newTimer({ title: 'Almuerzo', heading: true, startAt: '13:00' });
+  const b = newTimer({ title: 'B', duration: 1800 });
+  r.timers = [a, s, b];
+  const nine = new Date(2026, 11, 21, 9, 0, 0).getTime(), one = new Date(2026, 11, 21, 13, 0, 0).getTime();
+  apply(r, { type: 'start' }, nine);
+  apply(r, { type: 'next' }, one); // the crew comes back at one and starts B
+  const i = runInfo(r, one);
+  assert.ok(Math.abs(i.overMs) < 1000, 'B is on time at 13:00; adding the durations alone would call it two and a half hours early: ' + i.overMs);
 });

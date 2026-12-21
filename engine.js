@@ -25,8 +25,13 @@ const endBlackout = (room, by, text = '', now = Date.now()) => {
   room.blackoutNote = { at: now, by, text: String(text || '').slice(0, 120) };
 };
 
-export function newTimer({ title = 'Timer', speaker = '', notes = '', duration = 300, mode = 'countdown', wrapYellow = 60, wrapRed = 15, linked = false, heading = false } = {}) {
-  return { id: id(3), title, speaker: heading ? '' : speaker, notes: heading ? '' : String(notes || '').slice(0, 500), duration: heading ? 0 : Math.max(0, Math.round(duration)), mode, wrapYellow, wrapRed, linked: !!linked && !heading, heading: !!heading };
+export function newTimer({ title = 'Timer', speaker = '', notes = '', duration = 300, mode = 'countdown', wrapYellow = 60, wrapRed = 15, linked = false, heading = false, startAt = null, date = null } = {}) {
+  return {
+    id: id(3), title, speaker: heading ? '' : speaker, notes: heading ? '' : String(notes || '').slice(0, 500),
+    duration: heading ? 0 : Math.max(0, Math.round(duration)), mode, wrapYellow, wrapRed, linked: !!linked && !heading, heading: !!heading,
+    // a section may pin its own start: a lunch break, or day two of a congress
+    ...(heading && startAt ? { startAt: String(startAt).slice(0, 5), date: date || null } : {}),
+  };
 }
 
 export function elapsed(run, now) {
@@ -157,10 +162,23 @@ export function apply(room, a, now = Date.now()) {
       for (const t of a.timers.slice(0, 200)) room.timers.push(newTimer({ title: String(t.title || 'Talk').slice(0, 120), speaker: String(t.speaker || '').slice(0, 120), notes: String(t.notes || '').slice(0, 500), duration: Math.min(86400, +t.duration || 0) }));
       break;
     }
-    case 'setStart': { // planned event start, 'HH:MM' (24h) or empty to clear
+    case 'setStart': { // planned event start, 'HH:MM' (24h) or empty to clear; optional 'YYYY-MM-DD' date
+      if (a.date !== undefined) {
+        if (!a.date) room.startDate = null;
+        else { if (!/^\d{4}-\d{2}-\d{2}$/.test(a.date)) throw new Error('bad date'); room.startDate = a.date; }
+      }
+      if (a.time === undefined) break;
       if (!a.time) { room.startAt = null; break; }
       if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(a.time)) throw new Error('bad time');
       room.startAt = a.time.padStart(5, '0'); break;
+    }
+    case 'setSectionStart': { // a section's own start: 'HH:MM' plus an optional 'YYYY-MM-DD'; empty time clears it
+      const t = room.timers.find(x => x.id === a.id);
+      if (!t || !t.heading) throw new Error('no such section');
+      if (!a.time) { delete t.startAt; delete t.date; break; }
+      if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(a.time)) throw new Error('bad time');
+      if (a.date && !/^\d{4}-\d{2}-\d{2}$/.test(a.date)) throw new Error('bad date');
+      t.startAt = a.time.padStart(5, '0'); t.date = a.date || null; break;
     }
     case 'hideMessage': room.message.visible = false; break;
     default: throw new Error('unknown action');
@@ -169,13 +187,37 @@ export function apply(room, a, now = Date.now()) {
 }
 
 // Public (no key) view of a room.
-// Planned clock times for each talk, from the event start time. Returns { total, end, rows:[{id,start,end}] } with 'HH:MM' strings, or null start/end when no start time is set.
+// Planned clock times for each talk. A section may pin its own start ('HH:MM', optionally on a 'YYYY-MM-DD'),
+// so a lunch break or day two of a congress lands where it really lands instead of where the durations add up.
+// Returns { total, end, endDate, days, rows:[{id, start, end, date, atMs, endMs}] } with 'HH:MM' strings;
+// start/end/date are null when there is no planned start at all.
+const DAY_MS = 86400000;
+const pad2 = n => String(n).padStart(2, '0');
+const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+const clockOf = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
+const atClock = (day, hhmm) => { const [h, m] = hhmm.split(':').map(Number); const d = new Date(`${day}T00:00:00`); return d.getTime() + (h * 3600 + m * 60) * 1000; };
 export function plan(room) {
-  const [h, m] = (room.startAt || '').split(':').map(Number), has = room.startAt != null;
-  const f = s => { const x = ((s % 86400) + 86400) % 86400; return `${String(Math.floor(x / 3600)).padStart(2, '0')}:${String(Math.floor((x % 3600) / 60)).padStart(2, '0')}`; };
-  let c = has ? h * 3600 + m * 60 + Math.round((room.startShiftMs || 0) / 1000) : 0, total = 0;
-  const rows = room.timers.map(t => { const r = { id: t.id, start: has ? f(c) : null, end: has ? f(c + t.duration) : null }; c += t.duration; total += t.duration; return r; });
-  return { total, end: has ? f(c) : null, rows };
+  const has = room.startAt != null;
+  const shift = room.startShiftMs || 0;
+  const firstDay = /^\d{4}-\d{2}-\d{2}$/.test(room.startDate || '') ? room.startDate : dayOf(Date.now());
+  let at = has ? atClock(firstDay, room.startAt) + shift : null;
+  let total = 0;
+  const rows = room.timers.map(t => {
+    if (t.heading) {
+      if (t.startAt) { // pinned: this is where the clock jumps, and where a new day can begin
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(t.date || '') ? t.date : (at != null ? dayOf(at) : firstDay);
+        at = atClock(day, t.startAt) + shift;
+      }
+      return { id: t.id, start: at != null ? clockOf(at) : null, end: at != null ? clockOf(at) : null, date: at != null ? dayOf(at) : null, atMs: at, endMs: at };
+    }
+    const dur = t.duration * 1000;
+    const row = { id: t.id, start: at != null ? clockOf(at) : null, end: at != null ? clockOf(at + dur) : null, date: at != null ? dayOf(at) : null, atMs: at, endMs: at != null ? at + dur : null };
+    if (at != null) at += dur;
+    total += t.duration;
+    return row;
+  });
+  const dates = [...new Set(rows.map(r => r.date).filter(Boolean))];
+  return { total, end: at != null ? clockOf(at) : null, endDate: at != null ? dayOf(at) : null, days: dates.length, rows };
 }
 // The wall clock the rundown is planned from: the planned start plus any delay the crew accepted,
 // or, without a planned start, the moment the run began.
@@ -197,10 +239,14 @@ export function runInfo(room, now = Date.now()) {
   const inTalk = !timed ? 0 : d.timer.mode === 'countup' ? Math.max(0, Math.min(dur, d.remainingMs)) : Math.max(0, Math.min(dur, dur - d.remainingMs));
   const doneMs = before + inTalk;
   const anchor = runAnchor(room, now);
-  const plannedEnd = i >= 0 && anchor ? anchor + before + dur : 0;
+  const p = plan(room);
+  const row = i >= 0 ? p.rows.find(r => r.id === room.run.timerId) : null;
+  const first = p.rows.find(r => r.atMs != null);
+  // the plan knows about lunch breaks and day changes; the sum of durations does not. Its offsets are measured
+  // from the event start, so over/under stays on the anchor's day even when the plan carries a real date.
+  const plannedEnd = row && row.endMs != null && first ? anchor + (row.endMs - first.atMs) : (i >= 0 && anchor ? anchor + before + dur : 0);
   const left = !timed ? 0 : Math.max(0, d.timer.mode === 'countup' ? dur - d.remainingMs : d.remainingMs);
   const overMs = plannedEnd ? now + left - plannedEnd : null;
-  const p = plan(room);
   let estimated = p.end;
   if (p.end && overMs != null) { // planned finish plus how far behind the run is
     const [h, m] = p.end.split(':').map(Number);
@@ -214,7 +260,7 @@ export function runInfo(room, now = Date.now()) {
   };
 }
 
-export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
+export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
 
 // Linked timers: when a running countdown reaches zero and it is `linked`,
 // start the next timer at the exact moment the previous one ended (no drift).
