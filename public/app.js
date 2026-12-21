@@ -321,11 +321,19 @@ function render() {
     bindLang(); bindOU(); keepAwake();
     app.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const k = b.dataset.a, id = b.closest('[data-id]')?.dataset.id;
       if (k === 'alerts') {
-        const on = !ALERTS.on; alertsSave(on);
-        if (on && typeof Notification !== 'undefined' && Notification.permission === 'default') {
-          Notification.requestPermission().catch(() => {}); // asked here, on the tap that turns them on, and never on load
-        } else if (on && typeof Notification === 'undefined') {
-          alert(t('alertsNoOs')); // an iPhone with the page not added to the home screen: in-screen only, which still works
+        // Alerts start on, so the bell starts lit. On a device that never answered the permission question the
+        // first tap asks for it instead of switching them off: an operator tapping the bell means "tell me",
+        // and a bell that goes dark on the first tap of an iPhone would read as broken.
+        const hasApi = typeof Notification !== 'undefined';
+        const neverAsked = hasApi && Notification.permission === 'default';
+        if (!ALERTS.on) {
+          alertsSave(true);
+          if (neverAsked) Notification.requestPermission().catch(() => {}); // asked on the tap, never on load
+          else if (!hasApi) alert(t('alertsNoOs')); // an iPhone without the page on the home screen: in-screen only, which still works
+        } else if (neverAsked) {
+          Notification.requestPermission().catch(() => {});
+        } else {
+          alertsSave(false);
         }
         render(); return;
       }

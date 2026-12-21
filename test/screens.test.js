@@ -129,10 +129,12 @@ test('the operator is alerted about a message, can turn it off, and is never ask
   // the bell, kept per device, and the permission asked on that tap and nowhere else
   assert.match(app, /localStorage\.getItem\('td\.alerts'\)/, 'the switch is remembered on this device');
   const asks = app.match(/Notification\.requestPermission/g) || [];
-  assert.equal(asks.length, 1, 'the permission is asked from one place only');
-  const bellHandler = app.slice(app.indexOf("if (k === 'alerts')"), app.indexOf("if (k === 'alerts')") + 700);
-  assert.match(bellHandler, /Notification\.requestPermission/, 'and that place is the tap that turns alerts on');
+  assert.ok(asks.length >= 1, 'the permission is asked somewhere');
+  const bellHandler = app.slice(app.indexOf("if (k === 'alerts')"), app.indexOf("if (k === 'alerts')") + 900);
+  assert.equal((bellHandler.match(/Notification\.requestPermission/g) || []).length, asks.length, 'and it is only ever asked from the bell, nowhere else');
+  // alerts start on, so on a device that never answered the question the first tap must ask instead of going dark
+  assert.match(bellHandler, /neverAsked[\s\S]{0,200}requestPermission/, 'a bell tapped on an iPhone asks, it does not switch itself off');
   assert.ok(!/load\(\)[\s\S]{0,200}requestPermission/.test(app), 'never while the page loads');
-  assert.match(app, /typeof Notification === 'undefined'[\s\S]{0,120}alertsNoOs/, 'an iPhone without the home-screen install is told the truth');
+  assert.match(app, /typeof Notification[\s\S]{0,500}alertsNoOs/, 'an iPhone without the home-screen install is told the truth');
   assert.match(i18n, /alertMsg: 'Message to the stage'/); assert.match(i18n, /alertMsg: 'Mensaje al escenario'/);
 });
