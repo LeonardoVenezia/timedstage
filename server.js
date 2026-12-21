@@ -234,6 +234,9 @@ http.createServer(async (req, res) => {
     if (p === '/api/time') return json(res, 200, { now: Date.now() });
     if (p === '/api/rooms' && req.method === 'POST') {
       const b = await body(req); const r = newRoom(String(b.name || '').slice(0, 120) || undefined); const u = me(req); if (u) r.owner = u.id;
+      // the zone the event is created in becomes the room's clock: opening it from another country must not
+      // change what time the show starts
+      if (typeof b.tz === 'string' && b.tz) { try { new Intl.DateTimeFormat('en-US', { timeZone: b.tz }); r.tz = b.tz; } catch {} }
       const seed = Array.isArray(b.timers) && b.timers.length ? b.timers.slice(0, 10)
         : [{ title: 'Opening', duration: 300 }, { title: 'Keynote', speaker: 'Speaker', duration: 1200 }];
       for (const t of seed) r.timers.push(newTimer(t));

@@ -18,6 +18,8 @@ export function newRoom(name = 'Untitled event') {
     preShow: { on: true },
     // rehearsal: run the rundown through without it counting against the plan. Off unless someone turns it on.
     rehearsal: { on: false },
+    // tz: the place the event happens in, so its clock is the same for everyone who opens it. null = the device's.
+    tz: null,
     version: 0,
   };
 }
@@ -128,6 +130,7 @@ export const exportRoom = room => ({
   app: BACKUP, version: 1, exportedAt: new Date().toISOString(),
   name: room.name || 'Event',
   startAt: room.startAt || null, startDate: room.startDate || null, startShiftMs: room.startShiftMs || 0,
+  tz: room.tz || null,
   style: { ...(room.style || {}) },
   chimes: (room.chimes || []).map(c => ({ at: c.at, on: !!c.on })),
   preShow: { on: room.preShow?.on !== false },
@@ -167,6 +170,7 @@ export function readBackup(data) {
     startAt: /^([01]?\d|2[0-3]):[0-5]\d$/.test(d.startAt || '') ? String(d.startAt).padStart(5, '0') : null,
     startDate: /^\d{4}-\d{2}-\d{2}$/.test(d.startDate || '') ? d.startDate : null,
     startShiftMs: Math.round(+d.startShiftMs || 0),
+    tz: typeof d.tz === 'string' && d.tz ? d.tz : null,
     style: d.style && typeof d.style === 'object' ? { ...d.style } : {},
     chimes: Array.isArray(d.chimes) ? d.chimes.slice(0, 6).map(c => ({ at: Math.min(3600, Math.max(0, Math.round(+c.at || 0))), on: !!c.on })).sort((a, b) => b.at - a.at) : [],
     preShow: { on: d.preShow?.on !== false },
@@ -318,9 +322,17 @@ export function apply(room, a, now = Date.now()) {
       snap(room, 'restore', back.name);
       room.name = back.name; room.timers = back.timers;
       room.startAt = back.startAt; room.startDate = back.startDate; room.startShiftMs = back.startShiftMs;
-      room.style = back.style; room.chimes = back.chimes; room.preShow = back.preShow;
+      room.style = back.style; room.chimes = back.chimes; room.preShow = back.preShow; room.tz = back.tz;
       room.schedule = null;
       Object.assign(run, { timerId: null, running: false, startedAt: 0, elapsedBase: 0 });
+      break;
+    }
+    case 'setTz': { // the room's own time zone (IANA name), or empty for the device's
+      if (a.tz) {
+        if (typeof a.tz !== 'string' || !/^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(a.tz)) throw new Error('bad time zone');
+        try { new Intl.DateTimeFormat('en-US', { timeZone: a.tz }); } catch { throw new Error('bad time zone'); }
+        room.tz = a.tz;
+      } else room.tz = null;
       break;
     }
     case 'setRehearsal': { // run it through without touching the plan; leaving it puts the clock back to zero
@@ -362,36 +374,63 @@ export function apply(room, a, now = Date.now()) {
 // start/end/date are null when there is no planned start at all.
 const DAY_MS = 86400000;
 const pad2 = n => String(n).padStart(2, '0');
-const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
-const clockOf = ms => { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; };
-const atClock = (day, hhmm) => { const [h, m] = hhmm.split(':').map(Number); const d = new Date(`${day}T00:00:00`); return d.getTime() + (h * 3600 + m * 60) * 1000; };
+// A room can belong to a place: a congress in Mexico City shows Mexico's clock even when the panel is open in
+// Buenos Aires. Every wall-clock reading in the app goes through these four helpers, so the stage clock, the
+// operator screen, the agenda, the "next" line and the CSV all agree; with no zone set they are the device's own.
+const zoneOf = room => (typeof room?.tz === 'string' && room.tz ? room.tz : null);
+const tzParts = (ms, tz) => {
+  const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return Object.fromEntries(f.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+};
+// how far the wall clock in `tz` is from UTC at that instant, in ms
+const tzOffset = (ms, tz) => {
+  const p = tzParts(ms, tz), base = Math.floor(ms / 1000) * 1000;
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second) - base;
+};
+const dayOf = (ms, tz) => { if (!tz) { const d = new Date(ms); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; } const p = tzParts(ms, tz); return `${p.year}-${p.month}-${p.day}`; };
+const clockOf = (ms, tz) => { if (!tz) { const d = new Date(ms); return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`; } const p = tzParts(ms, tz); return `${p.hour === '24' ? '00' : p.hour}:${p.minute}`; };
+// a wall clock in `tz` -> the instant it names (two passes settle it across a daylight-saving change)
+const atClock = (day, hhmm, tz) => {
+  const [y, mo, d] = day.split('-').map(Number), [h, mi] = hhmm.split(':').map(Number);
+  if (!tz) return new Date(`${day}T00:00:00`).getTime() + (h * 3600 + mi * 60) * 1000;
+  const want = Date.UTC(y, mo - 1, d, h, mi);
+  let guess = want - tzOffset(want, tz);
+  guess = want - tzOffset(guess, tz);
+  return guess;
+};
+// the time of day a screen should show, and today's date where the room is
+export const clockIn = (ms, tz) => clockOf(ms, tz || null);
+export const dayIn = (ms, tz) => dayOf(ms, tz || null);
 export function plan(room) {
   const has = room.startAt != null;
-  const shift = room.startShiftMs || 0;
-  const firstDay = /^\d{4}-\d{2}-\d{2}$/.test(room.startDate || '') ? room.startDate : dayOf(Date.now());
-  let at = has ? atClock(firstDay, room.startAt) + shift : null;
+  const shift = room.startShiftMs || 0, tz = zoneOf(room);
+  const firstDay = /^\d{4}-\d{2}-\d{2}$/.test(room.startDate || '') ? room.startDate : dayOf(Date.now(), tz);
+  let at = has ? atClock(firstDay, room.startAt, tz) + shift : null;
   let total = 0;
   const rows = room.timers.map(t => {
     if (t.heading) {
       if (t.startAt) { // pinned: this is where the clock jumps, and where a new day can begin
-        const day = /^\d{4}-\d{2}-\d{2}$/.test(t.date || '') ? t.date : (at != null ? dayOf(at) : firstDay);
-        at = atClock(day, t.startAt) + shift;
+        const day = /^\d{4}-\d{2}-\d{2}$/.test(t.date || '') ? t.date : (at != null ? dayOf(at, tz) : firstDay);
+        at = atClock(day, t.startAt, tz) + shift;
       }
-      return { id: t.id, start: at != null ? clockOf(at) : null, end: at != null ? clockOf(at) : null, date: at != null ? dayOf(at) : null, atMs: at, endMs: at };
+      return { id: t.id, start: at != null ? clockOf(at, tz) : null, end: at != null ? clockOf(at, tz) : null, date: at != null ? dayOf(at, tz) : null, atMs: at, endMs: at };
     }
     const dur = t.duration * 1000;
-    const row = { id: t.id, start: at != null ? clockOf(at) : null, end: at != null ? clockOf(at + dur) : null, date: at != null ? dayOf(at) : null, atMs: at, endMs: at != null ? at + dur : null };
+    const row = { id: t.id, start: at != null ? clockOf(at, tz) : null, end: at != null ? clockOf(at + dur, tz) : null, date: at != null ? dayOf(at, tz) : null, atMs: at, endMs: at != null ? at + dur : null };
     if (at != null) at += dur;
     total += t.duration;
     return row;
   });
   const dates = [...new Set(rows.map(r => r.date).filter(Boolean))];
-  return { total, end: at != null ? clockOf(at) : null, endDate: at != null ? dayOf(at) : null, days: dates.length, rows };
+  return { total, end: at != null ? clockOf(at, tz) : null, endDate: at != null ? dayOf(at, tz) : null, days: dates.length, rows };
 }
 // The wall clock the rundown is planned from: the planned start plus any delay the crew accepted,
 // or, without a planned start, the moment the run began.
 export function runAnchor(room, now = Date.now()) {
-  if (room.startAt) { const [h, m] = room.startAt.split(':').map(Number); const d = new Date(now); d.setHours(h, m, 0, 0); return d.getTime() + (room.startShiftMs || 0); }
+  if (room.startAt) {
+    const tz = zoneOf(room), day = dayOf(now, tz); // the planned start, on the room's own clock, today where the room is
+    return atClock(day, room.startAt, tz) + (room.startShiftMs || 0);
+  }
   return room.run.anchorAt || 0;
 }
 
@@ -430,7 +469,7 @@ export function runInfo(room, now = Date.now()) {
   };
 }
 
-export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, chimes: r.chimes || [], preShow: r.preShow || { on: true }, rehearsal: r.rehearsal || { on: false }, undo: undoLast(r) ? { label: undoLast(r).label, title: undoLast(r).title } : null, undoNote: r.undoNote || null, id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
+export const publicRoom = r => ({ style: r.style || {}, startAt: r.startAt || null, startDate: r.startDate || null, startShiftMs: r.startShiftMs || 0, schedule: r.schedule || null, blackout: r.blackout || { on: false, show: 'black' }, blackoutNote: r.blackoutNote || null, chimes: r.chimes || [], preShow: r.preShow || { on: true }, rehearsal: r.rehearsal || { on: false }, tz: r.tz || null, undo: undoLast(r) ? { label: undoLast(r).label, title: undoLast(r).title } : null, undoNote: r.undoNote || null, id: r.id, name: r.name, timers: r.timers, run: r.run, message: r.message, version: r.version });
 
 // Linked timers: when a running countdown reaches zero and it is `linked`,
 // start the next timer at the exact moment the previous one ended (no drift).

@@ -1,4 +1,4 @@
-import { display, fmt, parseDuration, plan, toCsv, toSheet, parseRundown, runInfo, exportRoom, readBackup } from '/engine.js';
+import { display, fmt, parseDuration, plan, toCsv, toSheet, parseRundown, runInfo, exportRoom, readBackup, clockIn } from '/engine.js';
 import { LANGS, lang, initLang, setLang, t } from '/i18n.js';
 import { ROLES, KEY_FIELD } from '/roles.js';
 const $ = s => document.querySelector(s), app = $('#app');
@@ -133,6 +133,25 @@ const agendaHtml = pl => {
   return `<ol class="agenda">${items}</ol>`;
 };
 // What an undo would put back, said in words a person running a show understands.
+// The zones a show is likely to happen in, plus whatever this device says and whatever the room already has, so the
+// menu is short but never hides the truth.
+const TZ_LIST = ['America/Argentina/Buenos_Aires', 'America/Mexico_City', 'America/Bogota', 'America/Santiago', 'America/Sao_Paulo', 'America/Lima', 'America/New_York', 'America/Chicago', 'America/Los_Angeles', 'Europe/Madrid', 'Europe/London', 'UTC'];
+const deviceZone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { return null; } };
+const tzOptions = () => {
+  const mine = deviceZone();
+  const list = [...new Set([...TZ_LIST, ...(mine ? [mine] : []), ...(room?.tz ? [room.tz] : [])])];
+  const label = z => z === 'UTC' ? 'UTC' : z.replace(/_/g, ' ').split('/').reverse().join(' · ');
+  return `<option value=""${room?.tz ? '' : ' selected'}>${t('tzDevice')}${mine ? ` (${label(mine)})` : ''}</option>` + list.map(z => `<option value="${z}"${room?.tz === z ? ' selected' : ''}>${label(z)}</option>`).join('');
+};
+// The reasons a backup can be refused, said in the language of the screen instead of the server's English.
+const BACKUP_WHY = {
+  'not a Timedstage event file': 'backupWhyNotOurs',
+  'the file has no rundown': 'backupWhyNoRundown',
+  'too many talks in that file': 'backupWhyTooMany',
+  'bad talk in the file': 'backupWhyBadTalk',
+  'a talk in the file has no title': 'backupWhyNoTitle',
+};
+const backupWhy = msg => /JSON|Unexpected|token|position/i.test(msg) ? t('backupWhyJson') : t(BACKUP_WHY[msg] || 'backupWhyOther');
 const UNDO_LABEL = { del: 'undoDel', delSec: 'undoDelSec', move: 'undoMove', edit: 'undoEdit', secStart: 'undoSecStart', add: 'undoAdd', addSec: 'undoAddSec', import: 'undoImport' };
 const SCREEN_NAMES = { control: 'control', operator: 'operator', output: 'stage', agenda: 'agenda', ask: 'questions', moderate: 'moderator' };
 const SCREEN_LABEL = { stage: 'sStage', agenda: 'sAgenda', questions: 'sQuestions', operator: 'sOperator', control: 'sControl', moderator: 'sModerator' };
@@ -189,7 +208,7 @@ if (parts[0] === 'login') {
         <details class="menu"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop"><button data-d="dup">${t('duplicate')}</button><button data-d="del" class="danger">${t('delEvent')}</button></div></details></div></div>`).join('')}</div></main>`;
     bindLang();
     $('#lo').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/'; };
-    $('#ne').onclick = async () => { const j = await (await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({ name: t('defName'), timers: [{ title: t('defT1'), duration: 300 }, { title: t('defT2'), speaker: t('defSp'), duration: 1200 }] }) })).json(); location.href = `/r/${j.id}/control?key=${j.key}&welcome=1`; };
+    $('#ne').onclick = async () => { const j = await (await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({ name: t('defName'), tz: deviceZone(), timers: [{ title: t('defT1'), duration: 300 }, { title: t('defT2'), speaker: t('defSp'), duration: 1200 }] }) })).json(); location.href = `/r/${j.id}/control?key=${j.key}&welcome=1`; };
     app.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => { const id = b.closest('.ev').dataset.id;
       if (b.dataset.d === 'del') { if (!confirm(t('delEventAsk'))) return; await fetch('/api/my/rooms/' + id, { method: 'DELETE' }); } else await fetch(`/api/my/rooms/${id}/duplicate`, { method: 'POST' });
       load(); });
@@ -213,7 +232,7 @@ if (parts[0] === 'login') {
   bindLang(); acctNav();
   $('#go').onclick = async () => {
     $('#go').disabled = true; $('#go').textContent = t('creating');
-    const r = await (await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({ name: t('defName'), timers: [{ title: t('defT1'), duration: 300 }, { title: t('defT2'), speaker: t('defSp'), duration: 1200 }] }) })).json();
+    const r = await (await fetch('/api/rooms', { method: 'POST', body: JSON.stringify({ name: t('defName'), tz: deviceZone(), timers: [{ title: t('defT1'), duration: 300 }, { title: t('defT2'), speaker: t('defSp'), duration: 1200 }] }) })).json();
     location.href = `/r/${r.id}/control?key=${r.key}&welcome=1`;
   };
 } else {
@@ -269,7 +288,7 @@ function preShow(d) {
   return { text: fmt(left, preShow.hours ? 'always' : true), label: `${room.name} · ${t('preShowStarts')}` };
 }
 function timerText(d) {
-  if (d.phase === 'clock') return new Date(now()).toLocaleTimeString([], { hour12: false });
+  if (d.phase === 'clock') return clockIn(now(), room?.tz);
   return d.timer ? fmt(d.remainingMs) : '--:--';
 }
 function msgHtml() {
@@ -383,7 +402,7 @@ function render() {
       ${room.rehearsal?.on ? `<div class="undobar rehbar"><span><b>${t('rehBadge')}</b> · ${t('rehOn')}</span><button data-a="reh">${t('rehOff')}</button></div>` : ''}
       ${room.undo ? `<div class="undobar"><span>${t('undoT')}: ${t(UNDO_LABEL[room.undo.label] || 'undoEdit')}${room.undo.title ? ` <b>${esc(room.undo.title)}</b>` : ''}${room.undo.label === 'import' && room.undo.title ? ` ${t('impTalks')}` : ''}</span><button data-a="undo">${t('undoBtn')}</button></div>` : ''}
       <section><h2>${t('schedule')}</h2>
-        <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><label class="chk">${t('eventDate')} <input type="date" id="startDate" value="${room.startDate || ''}"></label><span class="hint">${pl.end ? `${t('total')}: ${durText(pl.total)} · ${t('endsAt')} ${pl.end}${pl.days > 1 ? ' (' + shortDay(pl.endDate) + ')' : ''}` : t('startsHelp')}</span></div>
+        <div class="row startrow"><label class="chk">${t('startsAt')} <input type="time" id="startAt" value="${room.startAt || ''}"></label><label class="chk">${t('eventDate')} <input type="date" id="startDate" value="${room.startDate || ''}"></label><label class="chk">${t('tzT')} <select id="tz">${tzOptions()}</select></label><span class="hint">${pl.end ? `${t('total')}: ${durText(pl.total)} · ${t('endsAt')} ${pl.end}${pl.days > 1 ? ' (' + shortDay(pl.endDate) + ')' : ''}` : t('startsHelp')}</span></div>
         <div class="row chimerow"><label class="chk"><input type="checkbox" id="preShow" ${room.preShow?.on === false ? '' : 'checked'}> ${t('preShowT')}</label><label class="chk"><input type="checkbox" id="reh" ${room.rehearsal?.on ? 'checked' : ''}> ${t('rehT')}</label></div>
         <p class="hint">${t('rehHelp')}</p>
         <div class="row chimerow"><span>${t('chimesT')}</span>${[[300, 'chime5'], [60, 'chime1'], [0, 'chimeEnd']].map(([at, k]) => `<label class="chk"><input type="checkbox" data-chime="${at}" ${(room.chimes || []).some(c => c.on && c.at === at) ? 'checked' : ''}> ${t(k)}</label>`).join('')}<span class="hint">${t('chimesHelp')}</span></div>
@@ -564,7 +583,7 @@ function chimes(d) {
 }
 function tick() {
   const d = display(room, now()); const big = $('#big'); if (!big) return;
-  if (parts[2] === 'output' && room.blackout?.on) { big.textContent = room.blackout.show === 'clock' ? new Date(now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''; return; }
+  if (parts[2] === 'output' && room.blackout?.on) { big.textContent = room.blackout.show === 'clock' ? clockIn(now(), room.tz) : ''; return; }
   const key2 = (d.timer?.id || '') + d.phase;
   const endChime = (room.chimes || []).some(c => c.on && c.at === 0);
   if (parts[2] === 'output' && key2 !== lastPhase) { if (lastPhase !== null && d.running) { if (d.phase === 'red') beep(660, 200); if (d.phase === 'overtime' && !endChime) beep(440, 600); } lastPhase = key2; }
@@ -583,7 +602,7 @@ function tick() {
     nx.textContent = after ? `${t('nextUp')}: ${after.title}${row && row.start ? ' · ' + row.start : ''}` : '';
   }
   const info = runInfo(room, now());
-  const tod = $('#tod'); if (tod) tod.textContent = new Date(now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const tod = $('#tod'); if (tod) tod.textContent = clockIn(now(), room.tz);
   const ou = $('#ou');
   if (ou) { const o = info.overMs;
     ou.textContent = o == null ? '—' : `${o > 999 ? t('overT') : o < -999 ? t('underT') : t('onTimeT')}${Math.abs(o) > 999 ? ' ' + fmt(Math.abs(o)) : ''}`;
@@ -628,6 +647,7 @@ function bindControls() {
     const r = await act(action); if (!r.ok) alert((await r.json().catch(() => ({}))).error || 'Error'); });
   $('#startAt').onchange = e => act({ type: 'setStart', time: e.target.value });
   if ($('#startDate')) $('#startDate').onchange = e => act({ type: 'setStart', date: e.target.value });
+  if ($('#tz')) $('#tz').onchange = e => act({ type: 'setTz', tz: e.target.value });
   if ($('#preShow')) $('#preShow').onchange = e => act({ type: 'setPreShow', on: e.target.checked });
   if ($('#reh')) $('#reh').onchange = e => act({ type: 'setRehearsal', on: e.target.checked });
   app.querySelectorAll('[data-chime]').forEach(i => i.onchange = () => {
@@ -644,7 +664,7 @@ function bindControls() {
     const raw = await f.text();
     let back;
     try { back = readBackup(raw); } // read it here first, so a bad file never leaves this screen
-    catch (err) { alert(`${t('backupBad')}\n${err.message}`); return; }
+    catch (err) { alert(`${t('backupBad')}\n${backupWhy(err.message)}`); return; }
     const count = x => x.timers.filter(t => !t.heading).length, secs = x => x.timers.filter(t => t.heading).length;
     if (!confirm(`${t('backupAsk')}\n\n${t('backupFrom')} "${back.name}" — ${t('impTalks')}: ${count(back)} · ${t('backupSecs')}: ${secs(back)}\n${t('backupOver')} "${room.name}" — ${t('impTalks')}: ${count(room)} · ${t('backupSecs')}: ${secs(room)}`)) return;
     act({ type: 'restore', data: raw }); // the file as it came, which is what the server checks again

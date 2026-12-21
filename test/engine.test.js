@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newRoom, newTimer, apply, display, fmt, runInfo, plan, publicRoom, sheetId, sheetCsvUrl, fetchSheet, toSheet, toCsv, parseRundown, exportRoom, readBackup } from '../engine.js';
+import { newRoom, newTimer, apply, display, fmt, runInfo, plan, publicRoom, sheetId, sheetCsvUrl, fetchSheet, toSheet, toCsv, parseRundown, exportRoom, readBackup, clockIn, dayIn } from '../engine.js';
 import { can } from '../roles.js';
 
 const mk = () => { const r = newRoom('t'); apply(r, { type: 'addTimer', timer: { title: 'A', duration: 100 } }, 0); apply(r, { type: 'addTimer', timer: { title: 'B', duration: 50 } }, 0); return r; };
@@ -588,4 +588,37 @@ test('a broken, other-version or other-product file is refused and nothing is to
     assert.equal(JSON.stringify({ timers: r.timers, name: r.name, startAt: r.startAt, undo: r.undo || null }), before, 'the room is exactly as it was after: ' + String(why));
   }
   assert.equal(plan(r).rows.length, 2, 'and the plan still works');
+});
+
+test('a room can live on its own clock, and every reading follows it', () => {
+  // this machine runs on Buenos Aires time, so a Mexico City room is a real test of the conversion
+  const r = newRoom('CDMX'); r.tz = 'America/Mexico_City'; r.startAt = '09:00'; r.startDate = '2026-12-22';
+  r.timers = [newTimer({ title: 'A', duration: 1800 }), newTimer({ title: 'B', duration: 2700 })];
+  const p = plan(r);
+  assert.equal(p.rows[0].start, '09:00', 'the room shows the hour it was planned for, not the hour where the panel is');
+  assert.equal(p.rows[0].atMs, Date.UTC(2026, 11, 22, 15, 0), 'which is 15:00 UTC: Mexico is six hours behind in December');
+  assert.equal(p.end, '10:15');
+  assert.equal(clockIn(Date.UTC(2026, 11, 22, 15, 30), 'America/Mexico_City'), '09:30', 'the room clock reads the room\'s hour');
+  assert.equal(clockIn(Date.UTC(2026, 11, 22, 15, 30), null), '12:30', 'while this machine reads its own (Buenos Aires, three hours ahead)');
+  assert.equal(dayIn(Date.UTC(2026, 11, 23, 2, 0), 'America/Mexico_City'), '2026-12-22', 'and a late night in the room is still the same day there');
+  // daylight saving is where a naive conversion breaks: 09:00 in New York on the day the clocks change is 13:00Z
+  const ny = newRoom('NY'); ny.tz = 'America/New_York'; ny.startAt = '09:00'; ny.startDate = '2026-03-08';
+  ny.timers = [newTimer({ title: 'A', duration: 3600 })];
+  assert.equal(plan(ny).rows[0].atMs, Date.UTC(2026, 2, 8, 13, 0), 'the clock changed that morning and the plan follows it');
+  // over/under is measured against the room's own clock, so a show on time reads on time
+  const at = p.rows[0].atMs;
+  Object.assign(r.run, { timerId: r.timers[0].id, running: true, startedAt: at, elapsedBase: 0 });
+  assert.equal(runInfo(r, at).overMs, 0);
+  Object.assign(r.run, { timerId: r.timers[0].id, running: true, startedAt: at + 120000, elapsedBase: 0 }); // started two minutes late
+  assert.equal(runInfo(r, at + 120000).overMs, 120000, 'two minutes late is two minutes late in any zone');
+  // and the action sets and clears it
+  apply(r, { type: 'setTz', tz: 'Europe/Madrid' }); assert.equal(publicRoom(r).tz, 'Europe/Madrid');
+  apply(r, { type: 'setTz', tz: '' }); assert.equal(publicRoom(r).tz, null);
+  assert.throws(() => apply(r, { type: 'setTz', tz: 'Marte/Olympus' }), /bad time zone/);
+  assert.equal(can('control', 'setTz'), true); assert.equal(can('operator', 'setTz'), false);
+  // the zone travels in the backup, so a restored event keeps its clock
+  apply(r, { type: 'setTz', tz: 'America/Mexico_City' });
+  const file = JSON.stringify(exportRoom(r));
+  const other = newRoom('Otra'); apply(other, { type: 'restore', data: file });
+  assert.equal(other.tz, 'America/Mexico_City', 'the file carries the zone');
 });

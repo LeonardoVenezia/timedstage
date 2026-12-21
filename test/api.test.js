@@ -76,3 +76,20 @@ test('a room that is gone says so, and a wrong key on a live room says something
     assert.equal((await wrong.json()).code, 'unauthorized', 'a live room with a key that is not its own keeps its own answer');
   } finally { p.kill(); }
 });
+
+test('a room keeps the clock of the country it was created in', async () => {
+  const port = 3150 + Math.floor(Math.random() * 500);
+  const p = spawn('node', ['server.js'], { env: { ...process.env, PORT: port, DATA_FILE: `/tmp/api-test-tz-${port}.json` } });
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 100; i++) { try { if ((await fetch(`${base}/healthz`)).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
+  try {
+    const mk = async tz => (await (await fetch(`${base}/api/rooms`, { method: 'POST', body: JSON.stringify({ tz }) })).json());
+    const mx = await mk('America/Mexico_City');
+    const state = async j => (await (await fetch(`${base}/api/v1/rooms/${j.id}`, { headers: { authorization: `Bearer ${j.key}` } })).json()).room;
+    assert.equal((await state(mx)).tz, 'America/Mexico_City', 'the zone the event was created in sticks to the room');
+    const bogus = await mk('Mars/Olympus_Mons');
+    assert.equal((await state(bogus)).tz ?? null, null, 'a zone name that is not a real place is ignored, not stored');
+    const none = await mk(undefined);
+    assert.equal((await state(none)).tz ?? null, null, 'a room created without a zone keeps following the device, as before');
+  } finally { p.kill(); }
+});
