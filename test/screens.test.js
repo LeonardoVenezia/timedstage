@@ -81,3 +81,19 @@ test('the control panel sees which screens are open, live', async () => {
     ctl.close();
   } finally { for (const s of streams) s.close(); p.kill(); }
 });
+
+test('the agenda carries a printable sheet, and ?print=1 leaves only the sheet', async () => {
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  const i18n = fs.readFileSync(new URL('../public/i18n.js', import.meta.url), 'utf8');
+  assert.match(app, /data-a="print"/, 'the agenda has a print button');
+  assert.match(app, /qs\.get\('print'\) === '1'/, 'and ?print=1 is what prepares the sheet');
+  assert.match(app, /document\.body\.classList\.remove\('print'\)/, 'leaving the agenda must not leave the print look behind');
+  assert.match(css, /@media print/, 'there is a print stylesheet');
+  for (const sel of ['.top', 'button', '.hint', 'details']) assert.ok(new RegExp(`@media print[\\s\\S]*${sel.replace('.', '\\.')}[^{]*\\{[^}]*display: none`).test(css), 'the print sheet hides ' + sel);
+  assert.match(css, /\.agenda li \{[^}]*break-inside: avoid/, 'a talk is not split across two pages');
+  assert.match(css, /\.agenda li\.day \{[^}]*break-before: page/, 'a new day starts a new page');
+  assert.match(css, /body\.print/, 'and the same look is available on screen');
+  assert.match(i18n, /printBtn: 'Print'/, 'the button is translated');
+  assert.match(i18n, /printBtn: 'Imprimir'/);
+});

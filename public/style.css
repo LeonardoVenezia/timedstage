@@ -169,3 +169,29 @@ body.nolink .status{opacity:.5}
 .prog:hover{height:12px}
 .prog:focus-visible{outline:2px solid #2d6cdf;outline-offset:3px}
 .stepsel{padding:10px 8px;font-size:1em}
+
+/* The printable sheet: what goes to the stage and the sound desk. Same look on paper and on screen with
+   ?print=1, so nobody has to print to find out what the paper will say. */
+@media print {
+  @page { margin: 14mm; }
+  body, .out { background: #fff !important; color: #111 !important; }
+  .top, .printbtn, .hint, .msg, .linkbar, .linkbig, .undobar, .chimerow, details, button, input, textarea { display: none !important; }
+  main { padding: 0 6mm 0 0 !important; max-width: none !important; }
+  .agenda .dur { white-space: nowrap; }
+  h1 { font-size: 20pt; margin: 0 0 4pt; }
+  .agenda { padding-left: 0 !important; }
+  .agenda li { break-inside: avoid; page-break-inside: avoid; border: none !important; border-bottom: 1px solid #ccc !important; border-radius: 0 !important; box-shadow: none !important; margin: 0 !important; background: none !important; color: #111 !important; padding: 6pt 0 !important; }
+  .agenda li.hd { border-bottom: none !important; font-size: 13pt; margin-top: 10pt; }
+  .agenda li.day { border: none !important; border-bottom: 1px solid #111 !important; border-radius: 0 !important; margin: 0 !important; padding: 8pt 0 2pt !important; color: #111 !important; font-size: 13pt; break-before: page; page-break-before: always; }
+  .agenda li.day:first-of-type { break-before: auto; page-break-before: auto; }
+  .agenda .dur, .agenda .sp, .agenda .note { color: #333 !important; }
+  .agenda .now { display: none !important; }
+}
+body.print { background: #fff; color: #111; }
+body.print .top, body.print .printbtn, body.print .hint, body.print .msg, body.print button { display: none; }
+body.print main { max-width: 760px; }
+body.print .agenda li { background: #fff; color: #111; border: none; border-bottom: 1px solid #ccc; border-radius: 0; margin: 0; }
+body.print .agenda li.hd { border-bottom: none; }
+body.print .agenda li.day { border-bottom: 1px solid #111; color: #111; }
+body.print .agenda .dur, body.print .agenda .sp, body.print .agenda .note { color: #333; }
+.printbtn { margin-left: auto; }

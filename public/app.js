@@ -261,6 +261,7 @@ function render() {
   if (view === 'ask' || view === 'moderate') { if (!render.done) { render.done = true; (view === 'ask' ? askView : modView)(); } return; }
   if (view !== 'output' && view !== 'agenda' && editing()) { pending = true; return; }
   pending = false;
+  if (view !== 'agenda') document.body.classList.remove('print');
   if (view === 'output') {
     const bl = room.blackout;
     app.innerHTML = bl?.on
@@ -280,9 +281,11 @@ function render() {
       act(k === 'adj' ? { type: 'adjust', seconds: +b.dataset.s } : k === 'startid' ? { type: 'start', id } : { type: k }); });
   } else if (view === 'agenda') {
     const pl = plan(room);
-    app.innerHTML = `<header class="top"><b>Timedstage</b><span>${t('agenda')}</span>${langSel()}</header><main><h1>${esc(room.name)}</h1>
+    document.body.classList.toggle('print', qs.get('print') === '1');
+    app.innerHTML = `<header class="top"><b>Timedstage</b><span>${t('agenda')}</span><button data-a="print" class="printbtn">${t('printBtn')}</button>${langSel()}</header><main><h1>${esc(room.name)}</h1>
       <p class="hint">${t('agendaHint')}</p>
       ${pl.end ? `<p class="hint">${t('endsAt')}: <b>${pl.end}${pl.days > 1 ? ' · ' + shortDay(pl.endDate) : ''}</b></p>` : ''}${qs.get('notes') === '1' ? `<p class="hint">${t('notesOnAgenda')}</p>` : ''}${agendaHtml(pl)}${msgHtml()}</main>`; bindLang();
+    const pb = app.querySelector('[data-a=print]'); if (pb) pb.onclick = () => window.print();
   } else {
     if (!key) { app.innerHTML = `<main><h1>${t('notCtl')}</h1><p>${t('notCtlD')}</p><p><a href="/">${t('goHome')}</a></p></main>`; return; }
     const base = `${location.origin}/r/${room.id}`;
