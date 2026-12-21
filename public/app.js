@@ -47,6 +47,21 @@ function drawLink() {
 const act = action => fetch(`/api/rooms/${parts[1]}/action`, { method: 'POST', body: JSON.stringify({ key, action }) });
 // Panel text for the key of each role (roles.js decides which roles there are).
 const KEY_TEXT = { operator: ['opKey', 'opKeyD'], moderator: ['modKey', 'modKeyD'], read: ['readKey', 'readKeyD'] };
+// A QR code for an output link, so the stage screen can be opened by pointing a phone at the panel.
+// The encoder (qrcode-generator, MIT) is 56 KB and almost nobody needs it, so it is fetched on the first QR.
+const loadQr = () => window.qrcode ? Promise.resolve() : new Promise((res, rej) => {
+  const s = document.createElement('script'); s.src = '/qrcode.js'; s.onload = res; s.onerror = rej; document.head.append(s);
+});
+const drawQr = async (btn, box) => {
+  if (box.dataset.on === '1') { box.hidden = true; box.dataset.on = ''; btn.textContent = t('qr'); return; }
+  box.hidden = false; box.dataset.on = '1'; btn.textContent = t('qrHide');
+  if (box.innerHTML) return;
+  try {
+    await loadQr();
+    const qr = window.qrcode(0, 'M'); qr.addData(btn.dataset.qr); qr.make();
+    box.innerHTML = `${qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}<p class="hint">${t('qrHelp')}</p>`;
+  } catch { box.innerHTML = `<p class="hint bad">${t('qrFail')}</p>`; }
+};
 // The import preview lives outside the room state: it is what you are about to add, not part of the show.
 let imp = { text: '', prev: null, ticks: [] };
 const impPrevHtml = () => {
@@ -56,14 +71,17 @@ const impPrevHtml = () => {
   const cols = p.labels ? Object.entries({ title: 'impColTitle', speaker: 'impColSpeaker', duration: 'impColDur', notes: 'impColNotes' })
     .filter(([k]) => p.labels[k]).map(([k, key]) => `${t(key)} ← <b>${esc(p.labels[k])}</b>`).join(' · ') : '';
   const count = k => p.skipped.filter(x => x.reason === k).length;
-  const why = [['no-time', 'impNoTime'], ['no-title', 'impNoTitle'], ['separator', 'impSep'], ['unmapped', 'impUnmapped'], ['over-limit', 'impOver']]
+  const why = [['no-time', 'impNoTime'], ['last-no-duration', 'impLastDur'], ['no-title', 'impNoTitle'], ['separator', 'impSep'], ['unmapped', 'impUnmapped'], ['over-limit', 'impOver']]
     .filter(([k]) => count(k)).map(([k, key]) => `${t(key)}: ${count(k)}`).join(' · ');
   const ticked = p.rows.filter((r, i) => imp.ticks[i]).length;
+  const hasStart = p.rows.some(r => r.start);
   return `${cols ? `<p class="hint">${t('impCols')}: ${cols}</p>` : ''}
-    <table class="impt"><thead><tr><th></th><th>${t('talkTitle')}</th><th>${t('speaker')}</th><th>${t('timeLbl')}</th></tr></thead><tbody>
-    ${p.rows.map((r, i) => `<tr><td><input type="checkbox" data-imp="${i}" ${imp.ticks[i] ? 'checked' : ''} aria-label="${esc(r.title)}"></td><td>${esc(r.title)}</td><td>${esc(r.speaker)}</td><td class="num">${durText(r.duration)}</td></tr>`).join('')}
+    <table class="impt"><thead><tr><th></th>${hasStart ? `<th>${t('impColStart')}</th>` : ''}<th>${t('talkTitle')}</th><th>${t('speaker')}</th><th>${t('timeLbl')}</th></tr></thead><tbody>
+    ${p.rows.map((r, i) => `<tr><td><input type="checkbox" data-imp="${i}" ${imp.ticks[i] ? 'checked' : ''} aria-label="${esc(r.title)}"></td>${hasStart ? `<td class="num">${esc(r.start || '')}</td>` : ''}<td>${esc(r.title)}</td><td>${esc(r.speaker)}</td><td class="num">${durText(r.duration)}</td></tr>`).join('')}
     </tbody></table>
     <p class="hint">${t('impReady')}: ${p.rows.length}${why ? ` · ${t('impSkip')} (${why})` : ''}</p>
+    ${hasStart ? `<p class="hint">${t('impTimes')}${p.eventStart && !room.startAt ? ` ${t('impStartSet')} <b>${esc(p.eventStart)}</b>` : ''}</p>` : ''}
+    ${room.timers.length ? `<p class="hint">${t('impAfter')}</p>` : ''}
     <div class="row"><button data-a="impadd" class="primary" ${ticked ? '' : 'disabled'}>${t('impAdd')} ${ticked} ${t('impTalks')}</button><button data-a="impclear">${t('impCancel')}</button></div>`;
 };
 // Timing readout (time of day, over/under, planned and estimated finish) and the room progress bar.
@@ -220,7 +238,7 @@ function render() {
     const open = new Set([...app.querySelectorAll('details[open]')].map(d => d.dataset.k));
     if (qs.get('welcome') && !render.seen) { open.add('guide'); render.seen = true; }
     if (imp.text || imp.prev) open.add('imp');
-    const shareLink = (label, desc, url, secret) => `<div class="share"><div><b>${label}</b><div class="hint">${desc}</div><input readonly value="${esc(url)}" onfocus="this.select()"></div><div class="sbtns"><button data-copy="${esc(url)}">${t('copy')}</button>${secret ? '' : `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${t('open')}</a>`}</div></div>`;
+    const shareLink = (label, desc, url, secret) => `<div class="share"><div><b>${label}</b><div class="hint">${desc}</div><input readonly value="${esc(url)}" onfocus="this.select()"></div><div class="sbtns"><button data-copy="${esc(url)}">${t('copy')}</button><button data-qr="${esc(url)}">${t('qr')}</button>${secret ? '' : `<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">${t('open')}</a>`}</div><div class="qrp" hidden></div></div>`;
     const pl = plan(room);
     const running = room.run.running, msgOn = room.message.visible;
     app.innerHTML = `<header class="top"><b>Timedstage</b><span>${t('control')}</span>${langSel()}</header><main>
@@ -443,6 +461,7 @@ function bindControls() {
   if ($('#impText')) $('#impText').oninput = e => { imp.text = e.target.value; };
   app.querySelectorAll('[data-imp]').forEach(c => c.onchange = () => { imp.ticks[+c.dataset.imp] = c.checked; const b = app.querySelector('[data-a=impadd]'); if (b) { const n = imp.rows = (imp.prev?.rows || []).filter((r, i) => imp.ticks[i]).length; b.textContent = `${t('impAdd')} ${n} ${t('impTalks')}`; b.disabled = !n; } });
   $('#name').onchange = e => act({ type: 'rename', name: e.target.value });
+  app.querySelectorAll('[data-qr]').forEach(b => b.onclick = () => drawQr(b, b.closest('.share').querySelector('.qrp')));
   app.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); } catch { const i = b.closest('.share').querySelector('input'); i.select(); document.execCommand('copy'); }
     b.textContent = t('copied'); setTimeout(() => (b.textContent = t('copy')), 1500);
@@ -462,7 +481,13 @@ function bindControls() {
     else if (a === 'csvout') { const u = URL.createObjectURL(new Blob(['\ufeff' + toCsv(room.timers)], { type: 'text/csv' })); const l = document.createElement('a'); l.href = u; l.download = (room.name || 'event').replace(/[^\w-]+/g, '_') + '.csv'; l.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
     else if (a === 'impfile') $('#csvfile').click();
     else if (a === 'impread') { imp.prev = parseRundown(imp.text); imp.ticks = (imp.prev.rows || []).map(() => true); render(); }
-    else if (a === 'impadd') { const rows = (imp.prev?.rows || []).filter((r, i) => imp.ticks[i]); if (!rows.length) return; imp = { text: '', prev: null, ticks: [] }; act({ type: 'importTimers', timers: rows }); }
+    else if (a === 'impadd') {
+      const p = imp.prev, rows = (p?.rows || []).filter((r, i) => imp.ticks[i]); if (!rows.length) return;
+      imp = { text: '', prev: null, ticks: [] };
+      act({ type: 'importTimers', timers: rows });
+      // A rundown written with clock times also tells the room when the event starts.
+      if (p.eventStart && !room.startAt) act({ type: 'setStart', time: p.eventStart });
+    }
     else if (a === 'impclear') { imp = { text: '', prev: null, ticks: [] }; render(); }
     else if (a === 'addh') act({ type: 'addHeading', title: t('newSection') })
     else if (a === 'unsched') act({ type: 'schedule', at: null });

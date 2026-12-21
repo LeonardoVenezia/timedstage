@@ -224,11 +224,12 @@ test('a rundown from a spreadsheet is read by its header, whatever the column or
   const r = parseRundown('Start,Duration,Title,Speaker\n9:30,10:00,Apertura,Ana\n9:40,0:30,Cambio,,\n9:45,25:00,Charla,Luis');
   assert.equal(r.header, true);
   assert.deepEqual(r.rows, [
-    { title: 'Apertura', speaker: 'Ana', notes: '', duration: 600 },
-    { title: 'Cambio', speaker: '', notes: '', duration: 30 },
-    { title: 'Charla', speaker: 'Luis', notes: '', duration: 1500 },
+    { title: 'Apertura', speaker: 'Ana', notes: '', duration: 600, start: '09:30' },
+    { title: 'Cambio', speaker: '', notes: '', duration: 30, start: '09:40' },
+    { title: 'Charla', speaker: 'Luis', notes: '', duration: 1500, start: '09:45' },
   ]);
-  assert.deepEqual(r.labels, { duration: 'Duration', title: 'Title', speaker: 'Speaker' });
+  assert.equal(r.eventStart, '09:30', 'and the first clock time is when the event starts');
+  assert.deepEqual(r.labels, { start: 'Start', duration: 'Duration', title: 'Title', speaker: 'Speaker' });
 });
 
 test('a rundown pasted from a Spanish sheet is read by its header and keeps the notes', () => {
@@ -236,8 +237,8 @@ test('a rundown pasted from a Spanish sheet is read by its header and keeps the 
   const r = parseRundown(tsv);
   assert.equal(r.delimiter, '\t');
   assert.deepEqual(r.rows, [
-    { title: 'Apertura', speaker: 'Ana', notes: 'Mic 1', duration: 600 },
-    { title: 'Panel', speaker: 'Luis', notes: '', duration: 3600 },
+    { title: 'Apertura', speaker: 'Ana', notes: 'Mic 1', duration: 600, start: null },
+    { title: 'Panel', speaker: 'Luis', notes: '', duration: 3600, start: null },
   ]);
   assert.deepEqual(r.skipped.map(x => x.reason), ['separator'], 'a day separator is dropped, and said so');
 });
@@ -246,14 +247,15 @@ test('a rundown with no header still reads the column order the export writes', 
   const r = parseRundown('Intro,,5\nQ&A,Bob,10:00');
   assert.equal(r.header, false);
   assert.deepEqual(r.rows.map(x => [x.title, x.speaker, x.duration]), [['Intro', '', 300], ['Q&A', 'Bob', 600]]);
+  assert.equal(r.eventStart, null);
 });
 
 test('a rundown says why it dropped a line instead of failing', () => {
   const r = parseRundown('title,time\nSin tiempo,\n,5:00\nAlgo,10:00');
   assert.deepEqual(r.skipped.map(x => x.reason), ['no-time', 'no-title']);
-  assert.deepEqual(r.rows, [{ title: 'Algo', speaker: '', notes: '', duration: 600 }]);
+  assert.deepEqual(r.rows, [{ title: 'Algo', speaker: '', notes: '', duration: 600, start: null }]);
   const cue = parseRundown('Cue\tCharla\tDuración\n1\tApertura\t10:00');
-  assert.deepEqual(cue.rows, [{ title: 'Apertura', speaker: '', notes: '', duration: 600 }], 'a cue column nobody mapped does not stop the import');
+  assert.deepEqual(cue.rows, [{ title: 'Apertura', speaker: '', notes: '', duration: 600, start: null }], 'a cue column nobody mapped does not stop the import');
   assert.deepEqual(cue.skipped, [], 'and it is not reported as a lost line');
   const empty = parseRundown('   ');
   assert.equal(empty.ok, false);
@@ -272,3 +274,15 @@ test('parseLength reads the ways a sheet writes ten minutes', () => {
   assert.equal(parseLength('hola'), null);
 });
 
+test('a rundown written with clock times gets its durations from the next start', () => {
+  const r = parseRundown('Start\tTitle\tSpeaker\n09:30\tApertura\tAna\n09:40\tCharla\tLuis\n10:10\tCierre\tVarios');
+  assert.deepEqual(r.rows.map(x => [x.start, x.duration]), [['09:30', 600], ['09:40', 1800]]);
+  assert.equal(r.eventStart, '09:30', 'the first clock time is when the event starts');
+  assert.deepEqual(r.skipped.map(x => x.reason), ['last-no-duration'], 'the last row has no next start, so it says so instead of guessing');
+  // A sheet whose only time column holds clock times has no durations either.
+  const pm = parseRundown('Time\tTalk\n2:00 PM\tLunch\n2:45 PM\tPanel');
+  assert.deepEqual(pm.rows.map(x => [x.start, x.duration]), [['14:00', 2700]]);
+  // A sheet with both a start and a duration keeps the durations it was given.
+  const both = parseRundown('Hora,Duración,Charla\n09:30,25 min,Apertura\n09:55,5 min,Cierre');
+  assert.deepEqual(both.rows.map(x => [x.start, x.duration]), [['09:30', 1500], ['09:55', 300]]);
+});

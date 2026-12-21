@@ -66,6 +66,10 @@ Each talk can carry a short internal note for the crew ("hold the video", "mic 2
 
 Anyone can still make a room without an account. With an account (`/login`, create one with email and password) rooms you create are saved under **My events** (`/dashboard`): open, duplicate, delete. Passwords are stored only as scrypt hashes, sessions are random tokens in an HttpOnly cookie (hashed on the server, 30 days), and login is rate limited (5 wrong tries, then 10 minutes). Accounts live in `<DATA_FILE>.users.json` next to the rooms file. Not done yet: password reset by email, email verification, an account-level plan (Pro).
 
+## Sharing a screen
+
+Control panel, "Share screens": each output link has Copy, Open and QR. The QR is drawn in the panel as a white card, so the stage screen can be opened on a phone or tablet by pointing the camera at the laptop instead of typing a URL. The encoder (`public/qrcode.js`, qrcode-generator by Kazuhiko Arase, MIT) is the only third-party code in the repo and it is fetched the first time somebody presses QR, not on page load.
+
 ## Audience questions and moderator
 
 Control panel, "Share screens", has two more links. **Audience questions** (`/r/<id>/ask`) is public: anyone can send a question (280 characters, optional name, one per 5 seconds per IP). **Moderator** (`/r/<id>/moderate?key=...`) is private: it lists the questions, "Show on stage" puts one on the stage screen as a message, "Dismiss" hides it. Questions are never part of the public room state (`/api/v1/rooms/<id>`).
@@ -94,6 +98,7 @@ Control panel, "Bring in a rundown": paste the cells straight out of Google Shee
 
 - The first row that names at least two columns is read as the header, in any order and in English or Spanish ("Title"/"Título", "Speaker"/"Orador", "Duration"/"Duración", "Notes"/"Notas"). A sheet with no header is read as title, speaker, time, notes, which is the order "Download talks as CSV" writes.
 - Times take `10:00`, `1:00:00`, `10 min`, `10m` or a plain number of minutes.
+- A rundown written with clock times instead of durations works too: with a "Start" / "Hora" column (or a time column holding `2:00 PM`), each talk lasts until the next one starts, and the first clock time becomes the event start if the room has none. The last row has no next start, so it is listed as skipped and needs its own duration.
 - The preview shows the columns it read, one line per talk with a tick box, and what it left out and why: no time, no title, a day separator, or a line that fitted no column. Untick anything you don't want.
 - Ticked talks are added to the end of the rundown. An import never deletes what is already there.
 

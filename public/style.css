@@ -144,3 +144,8 @@ body.nolink .status{opacity:.5}
 .impt tr:has(input:not(:checked)) td{opacity:.45}
 .hint.bad{color:#ff8a95}
 @media (max-width:560px){.impt th:nth-child(3),.impt td:nth-child(3){display:none}}
+
+/* QR for an output link: white behind the modules, or a camera cannot read it. */
+.qrp{flex-basis:100%;display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;padding:4px 0 2px}
+.qrp svg{width:190px;height:190px;background:#fff;padding:8px;border-radius:10px;shape-rendering:crispEdges}
+.qrp .hint{max-width:240px;margin:0}

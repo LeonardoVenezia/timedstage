@@ -284,3 +284,27 @@ test('a rundown pasted from a spreadsheet becomes the talk list', { skip, timeou
   } finally { br.kill(); srv.kill(); }
 });
 
+test('every output link can be opened on a phone with a QR code', { skip, timeout: 60000 }, async () => {
+  const sp = 5100 + Math.floor(Math.random() * 90), cp = sp + 400;
+  const srv = spawn('node', ['server.js'], { env: { ...process.env, PORT: sp, DATA_FILE: `/tmp/e2e-qr-${sp}.json` } });
+  await once(srv.stdout, 'data');
+  const br = spawn(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${cp}`, `--user-data-dir=/tmp/e2e-qr-${cp}`, 'about:blank'], { stdio: 'ignore' });
+  try {
+    for (let i = 0; i < 50; i++) { try { await fetch(`http://localhost:${cp}/json/version`); break; } catch { await sleep(200); } }
+    const { id, key } = await (await fetch(`http://localhost:${sp}/api/rooms`, { method: 'POST', body: '{}' })).json();
+    const ctl = await page(cp, `http://localhost:${sp}/r/${id}/control?key=${key}`);
+    await sleep(1500);
+    const buttons = await ctl.ev(`document.querySelectorAll('[data-qr]').length`);
+    assert.ok(buttons >= 5, `every output link has a QR button, got ${buttons}`);
+    await ctl.ev(`document.querySelector('[data-qr]').click()`);
+    await sleep(2500);
+    assert.equal(await ctl.ev(`!!document.querySelector('.qrp svg')`), true, 'the panel draws the code');
+    const encoded = await ctl.ev(`document.querySelector('[data-qr]').dataset.qr`);
+    assert.match(encoded, new RegExp(`/r/${id}/output$`), `the code holds that row's link, got ${encoded}`);
+    assert.ok(await ctl.ev(`document.querySelector('.qrp svg').getBoundingClientRect().width > 100`), 'and it is big enough to scan');
+    await ctl.ev(`document.querySelector('[data-qr]').click()`);
+    await sleep(400);
+    assert.equal(await ctl.ev(`document.querySelector('.qrp').hidden`), true, 'pressing it again puts it away');
+    ctl.close();
+  } finally { br.kill(); srv.kill(); }
+});

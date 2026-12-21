@@ -255,6 +255,7 @@ const HEADER_WORDS = {
   title: ['title', 'talk', 'talks', 'session', 'segment', 'item', 'name', 'programme', 'program', 'charla', 'charlas', 'tema', 'titulo', 'bloque', 'contenido', 'actividad'],
   speaker: ['speaker', 'speakers', 'presenter', 'presenters', 'who', 'orador', 'oradora', 'oradores', 'expositor', 'expositora', 'disertante', 'ponente', 'quien'],
   duration: ['duration', 'length', 'time', 'minutes', 'mins', 'duracion', 'tiempo', 'min', 'dur'],
+  start: ['start', 'starts', 'start time', 'starttime', 'hora', 'hora inicio', 'hora de inicio', 'inicio', 'comienza', 'begin', 'begins', 'time of day'],
   notes: ['notes', 'note', 'comment', 'comments', 'notas', 'nota', 'observaciones', 'obs', 'comentarios'],
 };
 const plain = v => String(v == null ? '' : v).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -268,6 +269,16 @@ export function parseLength(v) {
   if (hh) return Math.round(+hh[1].replace(',', '.') * 3600 + (+hh[2] || 0) * 60);
   return parseDuration(s);
 }
+export function parseClock(v) {
+  const m = String(v == null ? '' : v).trim().toLowerCase().match(/^(\d{1,2})[:.](\d{2})\s*(am|pm)?$/);
+  if (!m) return null;
+  let h = +m[1] % 24; const min = +m[2];
+  if (min > 59) return null;
+  if (m[3] === 'pm' && h < 12) h += 12;
+  if (m[3] === 'am' && h === 12) h = 0;
+  return h * 60 + min;
+}
+const clockText = t => `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 const splitRow = (line, d) => {
   const out = []; let cur = '', inq = false;
   for (let i = 0; i < line.length; i++) {
@@ -307,25 +318,43 @@ export function parseRundown(text) {
   let labels = null;
   if (header) { labels = {}; for (const [f, j] of Object.entries(cols)) labels[f] = (grid[headerAt][j] || '').trim(); }
   if (!header) cols = { title: 0, speaker: 1, duration: 2, notes: 3 };
-  const rows = [];
+  const cand = [];
   for (let i = header ? headerAt + 1 : 0; i < grid.length; i++) {
     const c = grid[i];
     const cell = f => (cols[f] === undefined ? '' : (c[cols[f]] || '')).trim();
-    const title = cell('title'), speaker = cell('speaker'), notes = cell('notes'), rawLen = cell('duration');
-    if (!title && !rawLen && !speaker) {
-      // A row can hold text in a column nobody mapped (a day separator, a cue number): say so instead of losing it.
-      const spare = c.filter(x => x.trim()).join(' · ');
+    const title = cell('title'), speaker = cell('speaker'), notes = cell('notes');
+    const rawLen = cell('duration'), rawStart = cell('start');
+    const spare = c.filter(x => x.trim()).join(' \u00b7 ');
+    if (!rawLen && isSeparator(spare)) { skipped.push({ line: i + 1, reason: 'separator', text: spare.slice(0, 80) }); continue; }
+    if (!title && !rawLen && !speaker && !rawStart) {
+      // A row can hold text in a column nobody mapped (a cue number, a stray note): say so instead of losing it.
       if (spare) skipped.push({ line: i + 1, reason: 'unmapped', text: spare.slice(0, 80) });
       continue;
     }
-    if (!rawLen && isSeparator(title || speaker)) { skipped.push({ line: i + 1, reason: 'separator', text: (title || speaker).slice(0, 80) }); continue; }
-    const duration = parseLength(rawLen);
-    if (duration == null) { skipped.push({ line: i + 1, reason: 'no-time', text: (title || speaker) + (rawLen ? ' · ' + rawLen : '') }); continue; }
-    if (!title) { skipped.push({ line: i + 1, reason: 'no-title', text: rawLen.slice(0, 40) }); continue; }
-    if (rows.length >= 200) { skipped.push({ line: i + 1, reason: 'over-limit', text: title.slice(0, 80) }); continue; }
-    rows.push({ title: title.slice(0, 120), speaker: speaker.slice(0, 120), notes: notes.slice(0, 500), duration });
+    if (!title) { skipped.push({ line: i + 1, reason: 'no-title', text: (rawLen || rawStart).slice(0, 40) }); continue; }
+    if (cand.length >= 200) { skipped.push({ line: i + 1, reason: 'over-limit', text: title.slice(0, 80) }); continue; }
+    // A sheet whose only time column holds clock times ("2:00 PM") has no durations: read those as starts.
+    let start = parseClock(rawStart), len = rawLen;
+    if (start == null && rawLen && parseLength(rawLen) == null && parseClock(rawLen) != null) { start = parseClock(rawLen); len = ''; }
+    cand.push({ line: i + 1, title: title.slice(0, 120), speaker: speaker.slice(0, 120), notes: notes.slice(0, 500), rawLen: len, start, rawStart: rawStart || (len ? '' : rawLen) });
   }
-  return { ok: rows.length > 0, reason: rows.length ? null : 'no-rows', delimiter, header, labels, cols, rows, skipped, total: grid.length };
+  // A rundown written with clock times has no durations: each talk lasts until the next one starts.
+  const rows = [];
+  cand.forEach((r, i) => {
+    let duration = parseLength(r.rawLen);
+    if (duration == null && r.start != null) {
+      const next = cand.slice(i + 1).find(x => x.start != null);
+      if (next) duration = ((next.start - r.start + 1440) % 1440) * 60; // clock times are minutes, durations are seconds
+    }
+    if (duration == null || duration === 0) {
+      skipped.push({ line: r.line, reason: r.rawStart && !r.rawLen ? 'last-no-duration' : 'no-time', text: `${r.title}${r.rawStart ? ' \u00b7 ' + r.rawStart : ''}`.slice(0, 80) });
+      return;
+    }
+    rows.push({ title: r.title, speaker: r.speaker, notes: r.notes, duration, start: r.start == null ? null : clockText(r.start) });
+  });
+  const eventStart = (cand.find(x => x.start != null) || {}).start;
+  skipped.sort((a, b) => a.line - b.line); // report dropped lines in the order they appear in the sheet
+  return { ok: rows.length > 0, reason: rows.length ? null : 'no-rows', delimiter, header, labels, cols, rows, skipped, total: grid.length, eventStart: eventStart == null ? null : clockText(eventStart) };
 }
 
 // CSV for talks: columns title,speaker,time (min:sec). Quotes follow RFC 4180. A header row is optional.
