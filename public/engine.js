@@ -170,6 +170,9 @@ export function apply(room, a, now = Date.now()) {
     case 'message': room.message = {
       text: String(a.text || '').slice(0, 300), color: ['white', 'green', 'red', 'yellow'].includes(a.color) ? a.color : 'white',
       flash: !!a.flash, visible: !!a.visible && !!a.text,
+      // who sent it (the tab's own device id, when it says), so that tab is not told about its own message,
+      // and when, so a screen that opens later does not alarm about something that happened an hour ago
+      at: now, by: String(a.by || '').slice(0, 20),
     };
     // Something meant for the room wins over the blackout: a message nobody can read is worse than
     // a blackout that ends early. Hiding a message does not touch the blackout.
@@ -193,7 +196,7 @@ export function apply(room, a, now = Date.now()) {
     case 'ask': { // audience question (called by the server without the control key)
       const text = String(a.text || '').trim().slice(0, 280); if (!text) throw new Error('empty question');
       room.questions ||= []; if (room.questions.length >= 300) throw new Error('too many questions');
-      room.questions.push({ id: id(3), text, name: String(a.name || '').trim().slice(0, 60), at: now, status: 'pending' }); break;
+      room.questions.push({ id: id(3), text, name: String(a.name || '').trim().slice(0, 60), at: now, status: 'pending', by: String(a.by || '').slice(0, 20) }); break;
     }
     case 'fixDelay': { // accept the delay: over/under goes back to zero and the plan moves by the same amount
       const info = runInfo(room, now);

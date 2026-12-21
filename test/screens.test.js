@@ -117,3 +117,22 @@ test('the operator screen is usable from a phone, and the watched screens stay a
   assert.match(app, /visibilitychange[\s\S]{0,160}keepAwake/, 'and ask again when the page comes back to the front');
   assert.match(app, /keepAwake\(\)/, 'the request is made when those screens are drawn');
 });
+
+test('the operator is alerted about a message, can turn it off, and is never asked for permission on load', () => {
+  const app = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const i18n = fs.readFileSync(new URL('../public/i18n.js', import.meta.url), 'utf8');
+  assert.match(app, /id="opAlert"/, 'the operator screen has a place for the alert');
+  assert.match(app, /navigator\.vibrate\?\.\(/, 'and it buzzes');
+  // never for something this browser sent itself: the message carries the id, and the alert checks it
+  assert.match(app, /visible: true, by: dev/, 'a message says which browser sent it');
+  assert.match(app, /m\.by === dev\) return/, 'and the alert skips its own');
+  // the bell, kept per device, and the permission asked on that tap and nowhere else
+  assert.match(app, /localStorage\.getItem\('td\.alerts'\)/, 'the switch is remembered on this device');
+  const asks = app.match(/Notification\.requestPermission/g) || [];
+  assert.equal(asks.length, 1, 'the permission is asked from one place only');
+  const bellHandler = app.slice(app.indexOf("if (k === 'alerts')"), app.indexOf("if (k === 'alerts')") + 700);
+  assert.match(bellHandler, /Notification\.requestPermission/, 'and that place is the tap that turns alerts on');
+  assert.ok(!/load\(\)[\s\S]{0,200}requestPermission/.test(app), 'never while the page loads');
+  assert.match(app, /typeof Notification === 'undefined'[\s\S]{0,120}alertsNoOs/, 'an iPhone without the home-screen install is told the truth');
+  assert.match(i18n, /alertMsg: 'Message to the stage'/); assert.match(i18n, /alertMsg: 'Mensaje al escenario'/);
+});

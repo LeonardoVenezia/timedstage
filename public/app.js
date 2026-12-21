@@ -55,6 +55,13 @@ const did = (() => {
     return v;
   } catch { return ''; }
 })();
+// A second id, kept in localStorage: the same value in every tab of the same browser. It is not used to tell
+// screens apart (that is `did`, which must be per tab); it is used to recognise "I did this myself", so the
+// operator is not alerted about a message he sent from another tab of the same phone.
+const dev = (() => {
+  try { const k = 'td.dev'; let v = localStorage.getItem(k); if (!v) { v = Math.random().toString(36).slice(2, 10); localStorage.setItem(k, v); } return v; }
+  catch { return ''; }
+})();
 const KEY_TEXT = { operator: ['opKey', 'opKeyD'], moderator: ['modKey', 'modKeyD'], read: ['readKey', 'readKeyD'] };
 // The steps an operator actually reaches for: ten minutes down to one second. The sign is the button, so the
 // menu stays six lines long instead of twelve.
@@ -284,7 +291,8 @@ function render() {
   } else if (view === 'operator') {
     if (!key) { app.innerHTML = `<main><h1>${t('notCtl')}</h1><p>${t('notCtlD')}</p></main>`; return; }
     const cur = room.run.timerId;
-    app.innerHTML = `<header class="top"><b>Timedstage</b><span>${t('opT')}</span>${langSel()}</header><main class="op">
+    app.innerHTML = `<header class="top"><b>Timedstage</b><span>${t('opT')}</span><button data-a="alerts" class="bell${ALERTS.on ? '' : ' off'}" aria-label="${t('alertsT')}" aria-pressed="${ALERTS.on}" title="${t('alertsT')}"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 3a5 5 0 0 0-5 5v3.6L5.5 15h13L17 11.6V8a5 5 0 0 0-5-5Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 18a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>${ALERTS.on ? '' : '<line x1="4" y1="4" x2="20" y2="20" stroke="currentColor" stroke-width="1.8"/>'}</svg></button>${langSel()}</header><main class="op">
+      <div id="opAlert" class="opalert" hidden role="status" aria-live="polite"></div>
       <div id="status" class="status"></div>${readoutHtml()}<div id="big" class="big sm"></div><div id="curNotes" class="curnotes"></div>
       <div class="opbtns">${room.run.running ? `<button data-a="pause" class="primary">${t('pause')}</button>` : `<button data-a="start" class="primary">${t('start')}</button>`}<button data-a="next">${t('next')}</button></div>
       <div class="opbtns small"><button data-a="prev">${t('prev')}</button><button data-a="adj" data-s="-60">${t('minus1')}</button><button data-a="adj" data-s="60">${t('plus1')}</button><button data-a="blackout" class="bo${room.blackout?.on ? ' on' : ''}">${room.blackout?.on ? t('blackoutOn') : t('blackout')}</button></div>
@@ -292,6 +300,15 @@ function render() {
       <ol class="agenda">${room.timers.map(x => x.heading ? `<li class="hd"><b>${esc(x.title)}</b></li>` : `<li class="${x.id === cur ? 'cur' : ''}" data-id="${x.id}"><div><b>${esc(x.title)}</b>${x.speaker ? ` <span class="sp">${esc(x.speaker)}</span>` : ''}</div><div class="row"><span class="dur">${durText(x.duration)}</span><button data-a="startid" aria-label="${t('runTalk')}">▶</button></div></li>`).join('')}</ol></main>`;
     bindLang(); bindOU(); keepAwake();
     app.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const k = b.dataset.a, id = b.closest('[data-id]')?.dataset.id;
+      if (k === 'alerts') {
+        const on = !ALERTS.on; alertsSave(on);
+        if (on && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+          Notification.requestPermission().catch(() => {}); // asked here, on the tap that turns them on, and never on load
+        } else if (on && typeof Notification === 'undefined') {
+          alert(t('alertsNoOs')); // an iPhone with the page not added to the home screen: in-screen only, which still works
+        }
+        render(); return;
+      }
       act(k === 'adj' ? { type: 'adjust', seconds: +b.dataset.s } : k === 'startid' ? { type: 'start', id } : { type: k }); });
   } else if (view === 'agenda') {
     const pl = plan(room);
@@ -488,6 +505,36 @@ const keepAwake = async () => {
   } catch {}
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ['operator', 'output'].includes(parts[2])) keepAwake(); });
+// Alerts on the operator screen: the operator is often looking at the room, not at the phone, so a message sent
+// to the stage should reach him with a buzz and a sound instead of waiting for him to notice. Three rules:
+// he can turn them off, they never fire for something his own tab did, and asking the browser for notification
+// permission happens when he turns them on, never when the screen opens.
+const ALERTS = (() => { try { return { on: (localStorage.getItem('td.alerts') ?? '1') === '1' }; } catch { return { on: true }; } })();
+const alertsSave = on => { ALERTS.on = on; try { localStorage.setItem('td.alerts', on ? '1' : '0'); } catch {} };
+let opSeen = null; // the message that was already on the stage the first time this screen looked
+function opAlert(text) {
+  const box = $('#opAlert'); if (!box) return;
+  box.textContent = text; box.hidden = false; box.classList.add('on');
+  try { navigator.vibrate?.([120, 60, 120]); } catch {}
+  beep(880, 180);
+  clearTimeout(opAlert.t); opAlert.t = setTimeout(() => { box.hidden = true; box.classList.remove('on'); }, 20000);
+  // outside the screen too, but only where the browser allows it and the operator said yes
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
+    try { new Notification('Timedstage', { body: text }); } catch {}
+  }
+}
+// Only a message that arrives while this screen is open, and never one this browser sent itself. The first look
+// at the screen takes whatever is already on the stage as old news, so opening the screen does not buzz; and
+// nothing here compares the server's clock with the phone's, which can be minutes apart.
+function opAlerts() {
+  if (parts[2] !== 'operator') return;
+  const m = room.message, at = m && m.at ? m.at : 0;
+  if (opSeen === null) { opSeen = at; return; }
+  if (at === opSeen) return;
+  opSeen = at;
+  if (!ALERTS.on || !m.visible || m.by === dev) return;
+  opAlert(`${t('alertMsg')}: ${m.text}`);
+}
 const BO_TRACE_MS = 20000; // how long the blackout-ended note stays on the panel
 let lastPhase = null;
 function beep(f, ms) { try { const c = beep.c ||= new AudioContext(); if (c.state === 'suspended') c.resume(); const o = c.createOscillator(); o.frequency.value = f; o.connect(c.destination); o.start(); o.stop(c.currentTime + ms / 1000); } catch {} }
@@ -516,7 +563,7 @@ function tick() {
   const key2 = (d.timer?.id || '') + d.phase;
   const endChime = (room.chimes || []).some(c => c.on && c.at === 0);
   if (parts[2] === 'output' && key2 !== lastPhase) { if (lastPhase !== null && d.running) { if (d.phase === 'red') beep(660, 200); if (d.phase === 'overtime' && !endChime) beep(440, 600); } lastPhase = key2; }
-  chimes(d);
+  chimes(d); opAlerts();
   const pre = preShow(d);
   big.textContent = pre ? pre.text : timerText(d); big.className = 'big ' + (parts[2] === 'output' ? '' : 'sm ') + (pre ? 'pre' : (d.phase || ''));
   if (parts[2] === 'output') { const o = opt(); document.body.classList.remove('dark', 'light', 'green'); document.body.classList.add(o.theme); big.style.fontSize = (d.phase === 'clock' || big.textContent.length > 5 ? o.size * 0.62 : o.size) + 'vw'; }
@@ -623,7 +670,7 @@ function bindControls() {
     try { await navigator.clipboard.writeText(b.dataset.copy); } catch { const i = b.closest('.share').querySelector('input'); i.select(); document.execCommand('copy'); }
     b.textContent = t('copied'); setTimeout(() => (b.textContent = t('copy')), 1500);
   });
-  app.querySelectorAll('[data-q]').forEach(b => b.onclick = () => act({ type: 'message', text: b.dataset.q, color: b.dataset.k === 'qWrap' ? 'red' : 'yellow', flash: false, visible: true }));
+  app.querySelectorAll('[data-q]').forEach(b => b.onclick = () => act({ type: 'message', text: b.dataset.q, color: b.dataset.k === 'qWrap' ? 'red' : 'yellow', flash: false, visible: true, by: dev }));
   app.querySelectorAll('[data-a]').forEach(b => b.onclick = ev => {
     ev.preventDefault();
     const a = b.dataset.a, id = b.closest('[data-id]')?.dataset.id;
@@ -663,7 +710,7 @@ function bindControls() {
     else if (a === 'unsched') act({ type: 'schedule', at: null });
     else if (a === 'sched') { const v = prompt(t('schedAsk')); if (v === null) return; const mm = v.match(/^(\d{1,2}):(\d{2})$/);
       if (!v) act({ type: 'schedule', at: null }); else if (mm) { const d = new Date(now()); d.setHours(+mm[1], +mm[2], 0, 0); if (d.getTime() <= now()) d.setDate(d.getDate() + 1); act({ type: 'schedule', id, at: d.getTime() }); } else alert(t('schedBad')); }
-    else if (a === 'show') { if (room.blackout?.on && !confirm(t('msgEndsBlackout'))) return; act({ type: 'message', text: $('#mt').value, color: $('#mc').value, flash: $('#mf').checked, visible: true }); }
+    else if (a === 'show') { if (room.blackout?.on && !confirm(t('msgEndsBlackout'))) return; act({ type: 'message', text: $('#mt').value, color: $('#mc').value, flash: $('#mf').checked, visible: true, by: dev }); }
     else if (a === 'hide') act({ type: 'hideMessage' });
     else if (a === 'blackout') act({ type: 'blackout' });
     else if (a === 'undo') act({ type: 'undo' });

@@ -220,7 +220,7 @@ http.createServer(async (req, res) => {
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress).split(',')[0].trim(), last = askAt.get(ip) || 0;
       if (Date.now() - last < 5000) return json(res, 429, { error: 'Wait a few seconds', code: 'rate' });
       const b = await body(req);
-      try { apply(room, { type: 'ask', text: b.text, name: b.name }); } catch (e) { return json(res, 400, { error: e.message }); }
+      try { apply(room, { type: 'ask', text: b.text, name: b.name, by: String(b.by || '').slice(0, 20) }); } catch (e) { return json(res, 400, { error: e.message }); }
       askAt.set(ip, Date.now()); if (askAt.size > 5000) askAt.clear(); dirty = true; return json(res, 200, { ok: true });
     }
     if ((m = p.match(/^\/api\/rooms\/(\w+)\/questions$/)) && req.method === 'GET') {
