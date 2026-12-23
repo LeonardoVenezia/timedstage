@@ -10,6 +10,15 @@ section{background:#161922;border:1px solid #23262d;border-radius:12px;padding:1
 .hint{color:#8b93a1;font-size:.9em;margin:4px 0 10px}
 .hdtime{color:#8b93a1;font-size:.9em}
 .hrow .hdur{text-align:center;min-width:0}
+.accrow{display:flex;gap:14px;flex-wrap:wrap;margin:0 0 10px}
+.accrow label{display:flex;flex-direction:column;gap:4px;font-size:.9em;color:#8b93a1;min-width:220px;flex:1}
+.accrow input{padding:10px 12px;font-size:1em;color:#eef1f6;background:#0d1016;border:1px solid #2a2f3a;border-radius:8px}
+.accrow input:disabled{opacity:.6}
+.okmsg{color:#7ee0a3}
+.live{background:#1d6b3f;color:#d6ffe6;font-size:.75em;padding:2px 8px;border-radius:999px;vertical-align:middle}
+.sess .srow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid #1d2129}
+.sess .srow:last-child{border-bottom:none}
+.navlink{color:#9fb6d6;text-decoration:none;font-size:.9em;margin-left:auto;padding-right:12px}
 .lbl{font-size:.85em;color:#8b93a1}
 button,.btn,input,select{font:inherit;color:#e8eaee;background:#222631;border:1px solid #373c49;border-radius:8px;padding:8px 12px}
 button,.btn{cursor:pointer;text-decoration:none;display:inline-block}

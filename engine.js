@@ -6,6 +6,8 @@ export const id = (n = 4) => Array.from(globalThis.crypto.getRandomValues(new Ui
 export function newRoom(name = 'Untitled event') {
   return {
     id: id(4), key: id(8), operatorKey: id(8), moderatorKey: id(8), name,
+    // when the event was made and when it last changed: the list of events sorts by the second one
+    createdAt: Date.now(), updatedAt: Date.now(),
     timers: [],
     // run state: which timer, whether running, and elapsed accounting
     run: { timerId: null, running: false, startedAt: 0, elapsedBase: 0 },
@@ -371,7 +373,7 @@ export function apply(room, a, now = Date.now()) {
     case 'hideMessage': room.message.visible = false; break;
     default: throw new Error('unknown action');
   }
-  room.version++;
+  room.version++; room.updatedAt = Date.now();
 }
 
 // Public (no key) view of a room.

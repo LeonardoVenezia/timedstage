@@ -120,6 +120,11 @@ const progHtml = () => `<div class="prog" id="prog" role="slider" tabindex="0" a
 // carries the date, so a congress of three days reads as three days instead of one long blur.
 const shortDay = d => { const [, m, dd] = String(d).split('-'); return `${dd}/${m}`; };
 const planText = (pl, r, withDay = true) => !r || !r.start ? '' : `${withDay && pl.days > 1 && r.date ? shortDay(r.date) + ' ' : ''}${r.start === r.end ? r.start : r.start + '–' + r.end}`;
+// How long ago something changed, in words short enough for a list row.
+const agoText = ms => { const d = Math.max(0, Date.now() - ms), m = Math.round(d / 60000);
+  if (m < 1) return t('agoNow'); if (m < 60) return `${m} ${t('agoMin')}`;
+  const h = Math.round(m / 60); if (h < 24) return `${h} ${t('agoHour')}`;
+  const dd = Math.round(h / 24); return `${dd} ${t('agoDay')}`; };
 const agendaHtml = pl => {
   const notes = qs.get('notes') === '1';
   let day = null;
@@ -203,7 +208,7 @@ if (parts[0] === 'login') {
     app.innerHTML = `<header class="top"><b><a href="/" class="brand">Timedstage</a></b><span>${t('myEvents')}</span><button id="lo" class="linkbtn">${t('logOut')}</button>${langSel()}</header><main>
       <div class="row dh"><h1>${t('myEvents')}</h1><button id="ne" class="primary">${t('newEvent')}</button></div>
       ${rooms.length ? '' : `<p class="empty">${t('noEvents')}</p>`}
-      <div class="evs">${rooms.map(x => `<div class="ev" data-id="${x.id}"><div><b>${esc(x.name)}</b><div class="hint">${x.talks} ${t('talksN')}${x.startAt ? ' · ' + x.startAt : ''}</div></div>
+      <div class="evs">${rooms.map(x => `<div class="ev" data-id="${x.id}"><div><b>${esc(x.name)}</b>${x.running ? ` <span class="live">${t('runningNow')}</span>` : ''}<div class="hint">${x.talks} ${x.talks === 1 ? t('talkOne') : t('talksN')}${x.startDate ? ' · ' + shortDay(x.startDate) : ''}${x.startAt ? ' · ' + x.startAt : ''}${x.updated ? ' · ' + t('editedAt') + ' ' + agoText(x.updated) : ''}</div></div>
         <div class="row"><a class="btn primary" href="/r/${x.id}/control?key=${x.key}">${t('openCtl')}</a>
         <details class="menu"><summary class="btn" aria-label="${t('talkOpts')}">⋯</summary><div class="pop"><button data-d="dup">${t('duplicate')}</button><button data-d="del" class="danger">${t('delEvent')}</button></div></details></div></div>`).join('')}</div></main>`;
     bindLang();
@@ -214,6 +219,54 @@ if (parts[0] === 'login') {
       load(); });
   };
   load();
+} else if (parts[0] === 'account') {
+  document.title = t('account') + ' · Timedstage';
+  const draw = async () => {
+    const r = await fetch('/api/account'); if (r.status === 401) { location.href = '/login'; return; }
+    const d = await r.json(); const u = d.user;
+    app.innerHTML = `<header class="top"><b><a href="/" class="brand">Timedstage</a></b><span>${t('account')}</span><a class="navlink" href="/dashboard">${t('myEvents')}</a>${langSel()}</header><main>
+      <h1>${t('account')}</h1>
+      <section class="card"><h2>${t('accWho')}</h2>
+        <div class="row accrow"><label>${t('accName')}<input id="uname" value="${esc(u.name || '')}" placeholder="${t('accNamePh')}"></label>
+        <label>${t('accEmail')}<input id="uemail" value="${esc(u.email)}" disabled></label></div>
+        <div class="row accrow"><label>${t('accWorkspace')}<input id="aname" value="${esc(u.account.name || '')}" placeholder="${t('accWorkspacePh')}"></label></div>
+        <p class="hint">${t('accWorkspaceHelp')}</p>
+        <button id="save" class="primary">${t('save')}</button><span id="saved" class="hint okmsg" hidden>${t('saved')}</span>
+      </section>
+      <section class="card"><h2>${t('accPlan')}</h2>
+        <p><b>${t('planFree')}</b> · ${d.events} ${d.events === 1 ? t('eventOne') : t('eventsN')}</p>
+        <p class="hint">${t('accPlanHelp')}</p>
+      </section>
+      <section class="card"><h2>${t('accPw')}</h2>
+        <div class="row accrow"><label>${t('accPwNow')}<input id="pwnow" type="password" autocomplete="current-password"></label>
+        <label>${t('accPwNew')}<input id="pwnew" type="password" autocomplete="new-password" minlength="8"></label></div>
+        <button id="pwgo">${t('accPwGo')}</button><span id="pwmsg" class="hint"></span>
+        <p class="hint">${t('accPwHelp')}</p>
+      </section>
+      <section class="card"><h2>${t('accSessions')}</h2>
+        <div class="sess">${(d.sessions || []).map(x => `<div class="srow"><div><b>${esc(x.device)}</b>${x.current ? ` <span class="live">${t('thisOne')}</span>` : ''}<div class="hint">${x.seen ? agoText(x.seen) : ''}</div></div>${x.current ? '' : `<button class="linkbtn" data-end="${x.id}">${t('closeIt')}</button>`}</div>`).join('')}</div>
+        <button id="endall" class="linkbtn">${t('closeOthers')}</button>
+      </section>
+      <p><button id="lo" class="linkbtn">${t('logOut')}</button></p></main>`;
+    bindLang();
+    const flash = (el, msg, bad) => { el.textContent = msg; el.className = 'hint ' + (bad ? 'bad' : 'okmsg'); };
+    $('#save').onclick = async () => {
+      const b = { name: $('#uname').value, accountName: $('#aname').value };
+      const rr = await fetch('/api/account', { method: 'PATCH', body: JSON.stringify(b) });
+      const jj = await rr.json();
+      flash($('#saved'), rr.ok ? t('saved') : (jj.error || t('err_generic')), !rr.ok);
+    };
+    $('#pwgo').onclick = async () => {
+      const rr = await fetch('/api/account/password', { method: 'POST', body: JSON.stringify({ current: $('#pwnow').value, next: $('#pwnew').value }) });
+      const jj = await rr.json();
+      if (rr.ok) { $('#pwnow').value = ''; $('#pwnew').value = ''; flash($('#pwmsg'), t('accPwDone')); }
+      else flash($('#pwmsg'), t('err_' + jj.code) === 'err_' + jj.code ? (jj.error || t('err_generic')) : t('err_' + jj.code), true);
+    };
+    app.querySelectorAll('[data-end]').forEach(b => b.onclick = async () => { await fetch('/api/account/sessions/' + b.dataset.end, { method: 'DELETE' }); draw(); });
+    $('#endall').onclick = async () => { await fetch('/api/account/sessions', { method: 'DELETE' }); draw(); };
+    $('#lo').onclick = async () => { await fetch('/api/logout', { method: 'POST' }); location.href = '/'; };
+  };
+  draw();
 } else if (!parts.length) {
   document.title = t('homeTitle');
   app.innerHTML = `<header class="top"><b>Timedstage</b>${langSel()}</header>
