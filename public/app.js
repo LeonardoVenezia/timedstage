@@ -234,7 +234,7 @@ if (parts[0] === 'login') {
         <button id="save" class="primary">${t('save')}</button><span id="saved" class="hint okmsg" hidden>${t('saved')}</span>
       </section>
       <section class="card"><h2>${t('accPlan')}</h2>
-        <p><b>${t('planFree')}</b> · ${d.events} ${d.events === 1 ? t('eventOne') : t('eventsN')}</p>
+        <p><b>${t('planFree')}</b></p>
         <p class="hint">${t('accPlanHelp')}</p>
       </section>
       <section class="card"><h2>${t('accPw')}</h2>
